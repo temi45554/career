@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Membership payment — CareerPath</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="account-page">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="CareerPath home">
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span></span><span>CareerPath</span>
+    </a>
+  </header>
+  <main class="account-main">
+    <section class="account-card payment-card">
+      <p class="eyebrow">MEMBERSHIP ACCESS</p>
+      <h1>One step from your dashboard</h1>
+      <p class="account-intro">Secure checkout is handled by Stripe. After payment, an administrator will review it before your dashboard is unlocked.</p>
+      <div class="price-box"><span>CareerPath access</span><strong>$100.00 <small>USD</small></strong></div>
+      <p class="demo-notice">Pay securely with the payment methods available in your country. Dashboard access begins after payment and administrator approval.</p>
+      <button class="primary-button" id="checkoutButton" type="button">Continue to secure payment</button>
+      <p class="form-message" id="paymentMessage" role="status" aria-live="polite"></p>
+      <a class="account-back" href="/">Return to home</a>
+    </section>
+  </main>
+  <script src="payment.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "careerpath",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CareerPath job application platform",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check script.js && node --check register.js && node --check payment.js && node --check dashboard.js && node --check admin.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "dotenv": "^18.0.10",
+    "stripe": "^23.4.0"
+  }
+}

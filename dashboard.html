@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Your dashboard — CareerPath</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="account-page dashboard-page">
+  <div class="job-dashboard">
+    <aside class="job-sidebar">
+      <a class="brand" href="/" aria-label="CareerPath home">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span></span><span>CareerPath</span>
+      </a>
+      <p class="sidebar-caption">JOB SEEKER MENU</p>
+      <nav class="job-sidebar-nav" aria-label="Dashboard sections">
+        <button type="button" class="job-nav-item active" data-section="overview">Overview</button>
+        <button type="button" class="job-nav-item" data-section="workspace">Workspace</button>
+        <button type="button" class="job-nav-item" data-section="profile">My profile</button>
+        <button type="button" class="job-nav-item" data-section="membership">Membership</button>
+      </nav>
+      <div class="job-sidebar-bottom">
+        <a href="/">Home</a>
+        <button class="sidebar-logout" id="logoutButton" type="button">Log out</button>
+      </div>
+    </aside>
+
+    <main class="job-dashboard-main">
+      <header class="job-dashboard-header">
+        <div>
+          <p class="eyebrow">YOUR CAREERPATH SPACE</p>
+          <h1 id="dashboardTitle">Overview</h1>
+        </div>
+        <div class="dashboard-user">
+          <span class="user-avatar" id="userInitials">CP</span>
+          <span id="userShortName">Loading...</span>
+        </div>
+      </header>
+      <p class="form-message" id="dashboardMessage" role="status" aria-live="polite"></p>
+
+      <section class="job-dashboard-section" id="section-overview">
+        <div class="dashboard-welcome">
+          <p class="eyebrow">JOB SEEKER DASHBOARD</p>
+          <h2 id="welcomeHeading">Welcome</h2>
+          <p>Review your applications and keep your career profile up to date.</p>
+        </div>
+        <div class="dashboard-grid">
+          <article class="dashboard-card">
+            <p class="eyebrow">APPLICATIONS SENT</p>
+            <h2 id="applicationCount">0</h2>
+            <button class="dashboard-text-link" type="button" data-open-section="workspace">Open workspace</button>
+          </article>
+          <article class="dashboard-card">
+            <p class="eyebrow">MEMBERSHIP</p>
+            <h2 class="paid-status">Active</h2>
+            <p>Payment approved by the CareerPath team</p>
+          </article>
+        </div>
+        <section class="dashboard-card">
+          <p class="eyebrow">LATEST ACTIVITY</p>
+          <h2>Recent applications</h2>
+          <div id="recentApplications"><p>Loading your applications...</p></div>
+        </section>
+      </section>
+
+      <section class="job-dashboard-section" id="section-workspace" hidden>
+        <div class="dashboard-section-heading">
+          <p class="eyebrow">YOUR JOB WORKSPACE</p>
+          <h2>Jobs you applied for</h2>
+          <p>Track the jobs you applied for and see their current review status.</p>
+        </div>
+        <div class="dashboard-card" id="applicationsList"><p>Loading your applications...</p></div>
+      </section>
+
+      <section class="job-dashboard-section" id="section-profile" hidden>
+        <div class="dashboard-section-heading">
+          <p class="eyebrow">YOUR INFORMATION</p>
+          <h2>My profile</h2>
+          <p>Your CareerPath account details.</p>
+        </div>
+        <div class="dashboard-card profile-details">
+          <div><span>Full name</span><strong id="profileName">Loading...</strong></div>
+          <div><span>Email address</span><strong id="emailValue">Loading...</strong></div>
+        </div>
+      </section>
+
+      <section class="job-dashboard-section" id="section-membership" hidden>
+        <div class="dashboard-section-heading">
+          <p class="eyebrow">ACCOUNT ACCESS</p>
+          <h2>Membership</h2>
+          <p>Your payment was reviewed and approved by the CareerPath team.</p>
+        </div>
+        <div class="dashboard-card membership-details">
+          <span class="status-badge status-paid">Active</span>
+          <h3>CareerPath dashboard access</h3>
+          <p>$100.00 USD · Stripe payment approved</p>
+          <p id="paidAtValue"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="dashboard.js"></script>
+</body>
+</html>

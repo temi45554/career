@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Join CareerPath</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="account-page">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="CareerPath home">
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span></span><span>CareerPath</span>
+    </a>
+  </header>
+  <main class="account-main">
+    <section class="account-card">
+      <p class="eyebrow">YOUR NEXT STEP STARTS HERE</p>
+      <h1>Create your account</h1>
+      <p class="account-intro">Your application has been accepted. Create your account with the same email address we contacted.</p>
+      <form id="registerForm" class="account-form">
+        <label>Full name<input name="name" required autocomplete="name" placeholder="Your full name"></label>
+        <label>Email address<input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>
+        <label>Password<input type="password" name="password" required minlength="10" autocomplete="new-password" placeholder="At least 10 characters"></label>
+        <input type="hidden" name="token" id="inviteToken">
+        <button class="primary-button" id="registerSubmit" type="submit">Create account</button>
+      </form>
+      <p class="form-message" id="formMessage" role="status" aria-live="polite"></p>
+      <p class="account-switch">Already registered? <a href="#" id="showLogin">Log in</a></p>
+      <form id="loginForm" class="account-form" hidden>
+        <label>Email address<input type="email" name="email" required autocomplete="email"></label>
+        <label>Password<input type="password" name="password" required autocomplete="current-password"></label>
+        <button class="primary-button" type="submit">Log in</button>
+      </form>
+    </section>
+  </main>
+  <script src="register.js"></script>
+</body>
+</html>

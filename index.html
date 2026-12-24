@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CareerPath — Apply for Your Next Opportunity</title>
+  <meta name="description" content="CareerPath helps you take the next step in your career. Apply for opportunities and submit your CV.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#home" aria-label="CareerPath home">
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span></span>
+      <span>CareerPath</span>
+    </a>
+    <nav class="nav-links" id="mainNavigation" aria-label="Main navigation">
+      <a class="active" href="#home">Home</a>
+      <a href="#services">Services</a>
+      <a href="#about">About us</a>
+    </nav>
+    <button class="menu-toggle" id="menuToggle" type="button" aria-expanded="false" aria-controls="mainNavigation" aria-label="Open navigation">
+      <span></span><span></span><span></span>
+    </button>
+    <div class="nav-actions">
+      <button class="primary-button small" type="button" data-apply>Apply now</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="home">
+      <div class="hero-content">
+        <p class="eyebrow">OPPORTUNITIES THAT MOVE YOU FORWARD</p>
+        <h1>Take the next step <span>in your career.</span></h1>
+        <p class="hero-copy">Apply for a position and send your CV, or create an account to set up your career profile.</p>
+        <button class="primary-button" type="button" data-apply>Start your application</button>
+      </div>
+    </section>
+
+    <section class="services-section" id="services">
+      <p class="eyebrow">WHAT WE OFFER</p>
+      <h2>Opportunities designed for you</h2>
+      <div class="service-grid">
+        <article><span>01</span><h3>Career opportunities</h3><p>Find roles that match your skills and ambitions.</p></article>
+        <article><span>02</span><h3>Simple applications</h3><p>Submit your details and CV through one clear form.</p></article>
+        <article><span>03</span><h3>Human review</h3><p>Every application is reviewed by our hiring team.</p></article>
+      </div>
+    </section>
+
+    <section class="account-cta">
+      <p class="eyebrow">YOUR CAREER PROFILE</p>
+      <h2>Application accepted?</h2>
+      <p>Use the registration link in your acceptance email to create your CareerPath account and track approved applications.</p>
+      <a class="primary-button" href="/register">Open registration invitation</a>
+    </section>
+
+    <section class="companies-section" id="about">
+      <p class="eyebrow">WHY APPLY WITH US</p>
+      <h2>We make the next step simple</h2>
+      <p class="about-copy">Submit your details once and let our team review your qualifications for suitable opportunities.</p>
+    </section>
+  </main>
+
+  <footer id="resources">
+    <a class="brand footer-brand" href="#home"><span class="brand-mark"><span></span><span></span></span><span>CareerPath</span></a>
+    <p>Meaningful work, made easier.</p>
+  </footer>
+
+  <div class="modal-backdrop" id="applyModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="applyTitle">
+      <button class="modal-close" id="closeApplyModal" type="button" aria-label="Close">&times;</button>
+      <p class="eyebrow">APPLICATION FORM</p>
+      <h2 id="applyTitle">Apply for a position</h2>
+      <form class="application-form" id="applicationForm">
+        <div class="form-grid">
+          <label>Full name
+            <input type="text" name="name" required placeholder="Your full name">
+          </label>
+          <label>Email address
+            <input type="email" name="email" required placeholder="you@example.com">
+          </label>
+          <label>Phone number
+            <input type="tel" name="phone" required autocomplete="tel" inputmode="tel" maxlength="32" placeholder="+1 555 555 5555">
+            <small>Include your country code if needed, e.g. +44 20 7946 0958.</small>
+          </label>
+          <label>Job you want to apply for
+            <input type="text" name="job" required placeholder="Enter the job title">
+          </label>
+          <label class="full-field">Highest qualification
+            <select name="qualification" required>
+              <option value="">Select qualification</option>
+              <option>Secondary school</option>
+              <option>Diploma / NCE</option>
+              <option>Undergraduate degree</option>
+              <option>Postgraduate degree</option>
+              <option>Professional certificate</option>
+            </select>
+          </label>
+          <label class="full-field">Upload CV
+            <input type="file" name="cv" accept=".pdf,.doc,.docx" required>
+            <small>PDF, DOC or DOCX — maximum 5 MB</small>
+          </label>
+          <label class="full-field">Why should we consider you?
+            <textarea name="message" required placeholder="Briefly tell us about your experience and skills"></textarea>
+          </label>
+          <label class="full-field consent">
+            <input type="checkbox" name="consent" required>
+            I confirm that the information and documents I submitted are accurate.
+          </label>
+          <div class="modal-actions full-field">
+            <button class="primary-button" type="submit">Send application</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="script.js"></script>
+</body>
+</html>

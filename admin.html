@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin — CareerPath</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="admin-page">
+  <main class="admin-login-wrap" id="adminLoginWrap">
+    <section class="account-card">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><span></span><span></span></span><span>CareerPath</span></a>
+      <p class="eyebrow admin-login-eyebrow">ADMINISTRATION</p>
+      <h1>Admin sign in</h1>
+      <p class="account-intro">Sign in with the administrator credentials configured for this site.</p>
+      <form id="adminLoginForm" class="account-form">
+        <label>Email address<input type="email" name="email" required autocomplete="username"></label>
+        <label>Password<input type="password" name="password" required autocomplete="current-password"></label>
+        <button class="primary-button" type="submit">Sign in to admin</button>
+      </form>
+      <p class="form-message" id="adminLoginMessage" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <div class="admin-layout" id="adminLayout" hidden>
+    <aside class="admin-sidebar">
+      <a class="brand admin-brand" href="/"><span class="brand-mark" aria-hidden="true"><span></span><span></span></span><span>CareerPath</span></a>
+      <p class="sidebar-caption">ADMIN MENU</p>
+      <nav class="admin-nav" aria-label="Admin sections">
+        <button class="admin-nav-item active" data-section="overview">Overview</button>
+        <button class="admin-nav-item" data-section="users">Users</button>
+        <button class="admin-nav-item" data-section="applications">Applications</button>
+        <button class="admin-nav-item" data-section="payments">Payments</button>
+      </nav>
+      <button class="sidebar-logout" id="adminLogout" type="button">Log out</button>
+    </aside>
+    <main class="admin-content">
+      <header class="admin-topbar">
+        <div><p class="eyebrow">CAREERPATH MANAGEMENT</p><h1 id="adminSectionTitle">Overview</h1></div>
+        <button class="outline-button" id="refreshAdmin" type="button">Refresh data</button>
+      </header>
+      <p class="form-message" id="adminDataMessage" role="status" aria-live="polite"></p>
+      <section class="admin-section" id="section-overview">
+        <div class="stats-grid" id="statsGrid"></div>
+        <div class="admin-panel"><h2>Recent applications</h2><div id="recentApplications"></div></div>
+        <div class="admin-panel"><h2>Recent payments</h2><div id="recentPayments"></div></div>
+      </section>
+      <section class="admin-section" id="section-users" hidden><div class="admin-panel"><h2>Registered users</h2><div id="usersTable"></div></div></section>
+      <section class="admin-section" id="section-applications" hidden><div class="admin-panel"><h2>Job applications</h2><div id="applicationsTable"></div></div></section>
+      <section class="admin-section" id="section-payments" hidden><div class="admin-panel"><h2>Membership payments</h2><div id="paymentsTable"></div></div></section>
+    </main>
+  </div>
+  <script src="admin.js"></script>
+</body>
+</html>
