@@ -67,7 +67,7 @@ if (new URLSearchParams(window.location.search).get("login") === "1") {
 }
 
 fetch("/api/session").then(response => response.json()).then(result => {
-  if (result.authenticated) {
+  if (result.authenticated && !token) {
     window.location.replace(result.role === "admin" ? "/admin" :
       result.user.paymentStatus === "paid" ? "/dashboard" : "/payment");
   }
