@@ -1,0 +1,28 @@
+[build]
+publish = "."
+
+[[redirects]]
+from = "/api/*"
+to = "https://career-u2es.onrender.com/api/:splat"
+status = 200
+force = true
+
+[[redirects]]
+from = "/register"
+to = "/careerpath.register.html"
+status = 200
+
+[[redirects]]
+from = "/payment"
+to = "/payment.html"
+status = 200
+
+[[redirects]]
+from = "/dashboard"
+to = "/dashboard.html"
+status = 200
+
+[[redirects]]
+from = "/admin"
+to = "/admin.html"
+status = 200

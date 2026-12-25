@@ -175,8 +175,9 @@ function validateSameOrigin(request) {
   const origin = request.headers.origin;
   if (!origin) return true;
   try {
+    const originUrl = new URL(origin);
     const requestUrl = new URL(`http://${request.headers.host}`);
-    return new URL(origin).host === requestUrl.host;
+    return originUrl.host === requestUrl.host || originUrl.origin === new URL(APP_URL).origin;
   } catch {
     return false;
   }
