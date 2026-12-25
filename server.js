@@ -501,7 +501,13 @@ async function handleApi(request, response, url) {
       user_metadata: { full_name: name }
     });
     if (createError) {
-      sendJson(response, 400, { error: createError.message.includes("already been registered")
+      const emailAlreadyRegistered = createError.code === "user_already_exists"
+        || createError.code === "email_exists"
+        || /already(?: been)? registered|already exists/i.test(createError.message);
+      if (!emailAlreadyRegistered) {
+        console.error("Supabase account creation failed:", createError.status, createError.code || "unknown");
+      }
+      sendJson(response, 400, { error: emailAlreadyRegistered
         ? "This email already has an account. Please log in."
         : "Could not create the account. Check the invitation and try again." });
       return true;
