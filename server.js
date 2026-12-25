@@ -447,7 +447,8 @@ async function handleApi(request, response, url) {
       .eq("id", session.sub).maybeSingle();
     throwSupabase(error);
     if (!profile) {
-      sendJson(response, 401, { authenticated: false });
+      clearSession(response);
+      sendJson(response, 200, { authenticated: false });
       return true;
     }
     const { data: latestPayment, error: paymentError } = await supabase.from("payments")
