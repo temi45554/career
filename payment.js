@@ -65,7 +65,7 @@ async function checkPaymentAccess() {
     }
     const config = await requestJson("/api/paystack/config");
     document.getElementById("membershipPrice").textContent =
-      `₦${Number(config.amountNgn).toLocaleString("en-NG")}`;
+      Number(config.amountNgn).toLocaleString("en-NG");
 
     if (callbackReference) {
       checkoutButton.disabled = true;
