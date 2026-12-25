@@ -44,10 +44,14 @@ create table if not exists public.payments (
   user_id uuid not null references auth.users(id) on delete cascade,
   stripe_checkout_session_id text unique,
   stripe_payment_intent_id text,
+  paystack_reference text,
+  paystack_authorization_url text,
+  paystack_transaction_id bigint,
   wire_reference text,
   wire_submitted_at timestamptz,
-  amount_cents integer not null check (amount_cents = 10000),
-  currency text not null default 'usd' check (currency = 'usd'),
+  amount_cents integer,
+  amount_minor integer,
+  currency text not null default 'usd',
   status text not null default 'checkout_pending'
     check (status in ('checkout_pending', 'pending_review', 'approved', 'rejected', 'failed')),
   paid_at timestamptz,
@@ -55,12 +59,29 @@ create table if not exists public.payments (
   created_at timestamptz not null default now()
 );
 
+alter table public.payments add column if not exists paystack_reference text;
+alter table public.payments add column if not exists paystack_authorization_url text;
+alter table public.payments add column if not exists paystack_transaction_id bigint;
+alter table public.payments add column if not exists amount_minor integer;
 alter table public.payments add column if not exists wire_reference text;
 alter table public.payments add column if not exists wire_submitted_at timestamptz;
+update public.payments set amount_minor = amount_cents where amount_minor is null;
+alter table public.payments alter column amount_minor set not null;
+alter table public.payments alter column amount_cents drop not null;
+alter table public.payments drop constraint if exists payments_amount_cents_check;
+alter table public.payments drop constraint if exists payments_currency_check;
+alter table public.payments
+  add constraint payments_currency_check check (currency in ('usd', 'ngn'));
 
 create index if not exists applications_email_status_idx on public.applications (lower(email), status);
 create index if not exists applications_user_created_idx on public.applications (user_id, created_at desc);
 create index if not exists payments_user_created_idx on public.payments (user_id, created_at desc);
+create unique index if not exists payments_paystack_reference_idx
+  on public.payments (paystack_reference)
+  where paystack_reference is not null;
+create unique index if not exists payments_one_active_paystack_per_user_idx
+  on public.payments (user_id)
+  where paystack_reference is not null and status in ('checkout_pending', 'pending_review');
 create unique index if not exists payments_wire_reference_idx
   on public.payments (wire_reference)
   where wire_reference is not null;

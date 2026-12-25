@@ -2,22 +2,23 @@
 
 CareerPath is a Node.js job application site. Applicants submit a job title and
 CV. An administrator reviews applications and emails an invitation to accepted
-applicants. Invitees register with their name, email, and password, arrange a
-$100 USD international bank wire, and wait for an administrator to verify that
-the funds arrived. Only applicants with an approved payment can open their
-dashboard, where accepted applications appear in their Workspace.
+applicants. Invitees register with their name, email, and password, pay the
+configured membership fee by card through Paystack, and wait for an administrator
+to approve the confirmed payment. Only applicants with an approved payment can
+open their dashboard, where accepted applications appear in their Workspace.
 
 ## Local setup
 
-Requirements: Node.js 22 or newer, a Supabase project, a USD bank account that
-accepts incoming SWIFT transfers, and a Brevo account with a verified sender.
+Requirements: Node.js 22 or newer, a Supabase project, a Paystack business
+account, and a Brevo account with a verified sender.
 
 1. In Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql).
    Re-run it after updating this project so existing payment tables get the
-   wire-transfer fields and indexes.
+   Paystack fields and currency support.
 2. Copy `.env.example` to `.env` and set the variables described below. Keep
-   `.env` private; never commit or share provider secrets or bank details.
-3. Install and start:
+   `.env` private; never commit or share provider secrets.
+3. Use your Paystack **test secret key** locally while testing, then install and
+   start:
 
    ```powershell
    npm install
@@ -36,26 +37,22 @@ created through public registration.
 - `SUPABASE_ANON_KEY`: Supabase public/anon key, used for password sign-in.
 - `SUPABASE_SERVICE_ROLE_KEY`: server-only service role key. Never expose this to
   browser code.
+- `PAYSTACK_SECRET_KEY`: server-only Paystack secret key. Use a test key while
+  testing and a live key only after Paystack approves your account and
+  international card payments are enabled. Never put this key in browser code.
+- `PAYSTACK_AMOUNT_NGN`: whole naira amount per member. The current configured
+  amount is `150000`.
 - `BREVO_API_KEY`: server-only transactional email API key.
 - `BREVO_SENDER_EMAIL`: sender address verified in Brevo.
 - `ADMIN_EMAIL` and `ADMIN_PASSWORD`: administrator login.
 - `SESSION_SECRET`: long, random secret for signing secure session cookies.
 - `APP_BASE_URL`: public site origin, with no trailing slash; for example
   `https://your-service.onrender.com`.
-- `WIRE_BANK_NAME`, `WIRE_ACCOUNT_NAME`, `WIRE_ACCOUNT_NUMBER`,
-  `WIRE_SWIFT_BIC`, and `WIRE_BANK_ADDRESS`: receiving bank instructions. Keep
-  these values in local environment settings or Render, not in source files.
-- `WIRE_ACCOUNT_CURRENCY`: must be `USD`; the membership price is fixed at
-  $100 USD.
 
-`WIRE_INTERMEDIARY_BANK` is optional and should only be set if your receiving
-bank requires an intermediary bank. `BREVO_SENDER_NAME` is optional and defaults
-to `CareerPath`. `PORT` is supplied by Render in deployment and defaults to
-`3000` locally.
-
-The old Stripe checkout/webhook can still process existing Stripe payments if
-`STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are configured. They are not
-required for the current manual wire flow.
+`BREVO_SENDER_NAME` is optional and defaults to `CareerPath`. `PORT` is supplied
+by Render in deployment and defaults to `3000` locally. The old Stripe webhook
+can still process any earlier Stripe payments if its optional environment
+variables are configured.
 
 ## Provider configuration
 
@@ -66,21 +63,27 @@ and a private `careerpath-cvs` Storage bucket. All database tables have RLS
 enabled. The service-role key is used only by the server; do not add it to
 frontend JavaScript. Keep the bucket private.
 
-### International bank wires
+### Paystack
 
-Use a USD account that your bank confirms can receive international SWIFT
-transfers. Confirm the beneficiary details, incoming-wire requirements, fees,
-and any intermediary-bank instructions directly with your bank before adding
-them to the server environment.
+The server creates a hosted card checkout for the configured NGN amount. Foreign
+cards are available only if Paystack enables international card payments for
+your merchant account; the cardholder's bank may convert the charge and apply
+its own fees. This checkout does not accept international bank wires.
 
-Each user gets a unique payment reference to include with the $100 USD transfer.
-The user can mark a transfer as sent, but that only creates a pending review; it
-does not prove payment. An administrator must confirm the full amount arrived in
-the receiving account before approving access. Bank fees can reduce the received
-amount, so tell senders to cover fees separately.
+Set the Paystack webhook URL to:
 
-This flow does not automatically monitor your bank account or verify transfer
-receipts. Do not approve based only on a screenshot or a user's statement.
+`https://YOUR_RENDER_HOST/api/paystack/webhook`
+
+The server validates Paystack's webhook signature and verifies the transaction
+reference, status, amount, and currency before it records a payment. Confirmed
+payments appear as `pending_review`; an administrator must approve them before
+the user's dashboard is unlocked.
+
+Keep Paystack in test mode while testing. The server-side environment variable
+must contain the secret key (`sk_test_...`), not the public key (`pk_test_...`).
+After Paystack approves the merchant and enables international cards, replace
+the test secret with the live secret in Render and configure the live webhook
+URL in Paystack.
 
 ### Brevo
 
@@ -93,11 +96,12 @@ panel shows the failure and offers a resend action.
 
 1. Push this project to GitHub and create a Render Blueprint from the repository
    containing `render.yaml`.
-2. Add the Supabase, Brevo, admin, and receiving-bank environment variables in
-   Render. Do not put bank details in GitHub or browser code.
-3. Run `supabase/schema.sql` in the production Supabase project before accepting
+2. Add the Supabase, Paystack, Brevo, and admin environment variables in Render.
+   Keep secret keys private.
+3. Set `APP_BASE_URL` to the HTTPS Render service URL, then configure the
+   Paystack webhook URL shown above.
+4. Run `supabase/schema.sql` in the production Supabase project before accepting
    real applications or payments.
-4. Confirm Render's `APP_BASE_URL` uses the deployed HTTPS service URL.
 
 Render's health check is `/health`. CVs live in Supabase Storage, so they do not
 depend on an ephemeral Render filesystem. GitHub Pages cannot run the Node API;

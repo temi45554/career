@@ -1,8 +1,6 @@
-const startTransferButton = document.getElementById("startTransferButton");
-const markTransferSentButton = document.getElementById("markTransferSentButton");
-const wireDetails = document.getElementById("wireDetails");
+const checkoutButton = document.getElementById("checkoutButton");
 const paymentMessage = document.getElementById("paymentMessage");
-let activePayment = null;
+const callbackReference = new URLSearchParams(window.location.search).get("reference");
 let paymentPollAttempts = 0;
 
 function showMessage(message, isError = false) {
@@ -22,55 +20,9 @@ async function requestJson(url, options) {
   return result;
 }
 
-function renderTransfer(result) {
-  if (result.next) {
-    window.location.replace(result.next);
-    return;
-  }
-
-  activePayment = result.payment;
-  if (!activePayment) {
-    wireDetails.hidden = true;
-    startTransferButton.hidden = false;
-    startTransferButton.disabled = false;
-    markTransferSentButton.hidden = true;
-    showMessage("Generate a transfer reference before sending money.");
-    return;
-  }
-
-  const instructions = result.instructions;
-  document.getElementById("wireReference").textContent = activePayment.wire_reference;
-  document.getElementById("wireBankName").textContent = instructions.bankName;
-  document.getElementById("wireAccountName").textContent = instructions.accountName;
-  document.getElementById("wireAccountNumber").textContent = instructions.accountNumber;
-  document.getElementById("wireSwiftBic").textContent = instructions.swiftBic;
-  document.getElementById("wireBankAddress").textContent = instructions.bankAddress;
-  const intermediaryRow = document.getElementById("wireIntermediaryRow");
-  intermediaryRow.hidden = !instructions.intermediaryBank;
-  document.getElementById("wireIntermediaryBank").textContent = instructions.intermediaryBank;
-  wireDetails.hidden = false;
-  startTransferButton.hidden = true;
-
-  if (activePayment.status === "pending_review") {
-    markTransferSentButton.hidden = true;
-    showMessage("Transfer reported as sent. An administrator will verify the receiving bank account before unlocking your dashboard.");
-    pollForPaymentReview();
-    return;
-  }
-
-  markTransferSentButton.hidden = false;
-  markTransferSentButton.disabled = false;
-  showMessage("Send exactly $100 USD and include the reference shown above.");
-}
-
-async function loadTransfer() {
-  const result = await requestJson("/api/wire-transfer");
-  renderTransfer(result);
-}
-
-async function pollForPaymentReview() {
+function pollForApproval() {
   if (paymentPollAttempts >= 120) {
-    showMessage("Your transfer is awaiting verification. Refresh this page later to check for approval.");
+    showMessage("Your payment is awaiting review. Refresh this page later to check again.");
     return;
   }
   paymentPollAttempts += 1;
@@ -81,8 +33,19 @@ async function pollForPaymentReview() {
         window.location.replace("/dashboard");
         return;
       }
-      const result = await requestJson("/api/wire-transfer");
-      renderTransfer(result);
+      if (session.user && session.user.paymentStatus === "rejected") {
+        checkoutButton.disabled = true;
+        checkoutButton.textContent = "Payment not approved";
+        showMessage("Your payment was not approved. Contact CareerPath support; please do not pay again.");
+        return;
+      }
+      if (session.user && session.user.paymentStatus === "pending_review") {
+        pollForApproval();
+      } else {
+        checkoutButton.disabled = false;
+        checkoutButton.textContent = "Continue to Paystack";
+        showMessage("Payment is no longer awaiting review. Contact support if you believe this is an error.");
+      }
     } catch (error) {
       showMessage(error.message, true);
     }
@@ -100,44 +63,70 @@ async function checkPaymentAccess() {
       window.location.replace("/dashboard");
       return;
     }
-    await loadTransfer();
+    const config = await requestJson("/api/paystack/config");
+    document.getElementById("membershipPrice").textContent =
+      `₦${Number(config.amountNgn).toLocaleString("en-NG")}`;
+
+    if (callbackReference) {
+      checkoutButton.disabled = true;
+      checkoutButton.textContent = "Verifying payment...";
+      showMessage("Checking the payment securely with Paystack...");
+      const result = await requestJson(`/api/paystack/verify?reference=${encodeURIComponent(callbackReference)}`);
+      window.history.replaceState({}, "", "/payment");
+      if (result.status === "pending_review") {
+        checkoutButton.textContent = "Payment awaiting review";
+        showMessage("Paystack confirmed your payment. An administrator must approve it before your dashboard is unlocked.");
+        pollForApproval();
+      } else if (result.status === "approved") {
+        window.location.replace("/dashboard");
+      } else if (result.status === "rejected") {
+        checkoutButton.textContent = "Payment not approved";
+        showMessage("Your payment was not approved. Contact CareerPath support; please do not pay again.");
+      } else if (result.status === "failed") {
+        checkoutButton.disabled = false;
+        checkoutButton.textContent = "Try Paystack checkout again";
+        showMessage("Paystack did not confirm an approved payment. You can try checkout again or contact support.");
+      } else {
+        checkoutButton.disabled = false;
+        checkoutButton.textContent = "Try Paystack checkout again";
+        showMessage("The payment is not confirmed yet. Check your bank or card before trying again.");
+      }
+      return;
+    }
+
+    if (session.user.paymentStatus === "pending_review") {
+      checkoutButton.disabled = true;
+      checkoutButton.textContent = "Payment awaiting review";
+      showMessage("Your payment is awaiting administrator approval.");
+      pollForApproval();
+    } else if (session.user.paymentStatus === "rejected") {
+      checkoutButton.disabled = true;
+      checkoutButton.textContent = "Payment not approved";
+      showMessage("Your payment was not approved. Contact CareerPath support for help; please do not pay again.");
+    } else {
+      checkoutButton.disabled = false;
+      checkoutButton.textContent = "Continue to Paystack";
+    }
   } catch (error) {
+    checkoutButton.disabled = true;
     showMessage(error.message, true);
   }
 }
 
-startTransferButton.addEventListener("click", async () => {
-  startTransferButton.disabled = true;
-  showMessage("Preparing your transfer reference...");
+checkoutButton.addEventListener("click", async () => {
+  checkoutButton.disabled = true;
+  showMessage("Preparing secure Paystack checkout...");
   try {
-    const result = await requestJson("/api/wire-transfer", { method: "POST" });
-    renderTransfer(result);
+    const result = await requestJson("/api/paystack/checkout", { method: "POST" });
+    if (result.next) {
+      window.location.replace(result.next);
+      return;
+    }
+    if (!result.url) throw new Error("Paystack did not return a checkout link.");
+    window.location.assign(result.url);
   } catch (error) {
     showMessage(error.message, true);
-    startTransferButton.disabled = false;
-  }
-});
-
-markTransferSentButton.addEventListener("click", async () => {
-  if (!activePayment) return;
-  markTransferSentButton.disabled = true;
-  showMessage("Submitting your transfer notification...");
-  try {
-    const result = await requestJson(`/api/wire-transfer/${encodeURIComponent(activePayment.id)}/submit`, {
-      method: "POST"
-    });
-    activePayment.status = result.status;
-    renderTransfer({ payment: activePayment, instructions: {
-      bankName: document.getElementById("wireBankName").textContent,
-      accountName: document.getElementById("wireAccountName").textContent,
-      accountNumber: document.getElementById("wireAccountNumber").textContent,
-      swiftBic: document.getElementById("wireSwiftBic").textContent,
-      bankAddress: document.getElementById("wireBankAddress").textContent,
-      intermediaryBank: document.getElementById("wireIntermediaryBank").textContent
-    } });
-  } catch (error) {
-    showMessage(error.message, true);
-    markTransferSentButton.disabled = false;
+    checkoutButton.disabled = false;
   }
 });
 

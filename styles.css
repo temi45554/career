@@ -454,19 +454,6 @@ button:disabled { opacity: .65; cursor: wait; }
 .price-box > span { color: var(--muted); font-weight: 600; }
 .price-box strong { font: 800 25px "Manrope", sans-serif; }
 .price-box small { font: 600 12px "DM Sans", sans-serif; color: var(--muted); }
-.wire-details {
-  margin: 20px 0;
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #fbfcf9;
-}
-.wire-details h2 { margin: 0 0 8px; font: 700 18px "Manrope", sans-serif; }
-.wire-details > p { color: var(--muted); font-size: 13px; line-height: 1.6; }
-.wire-field-grid { display: grid; gap: 12px; margin: 18px 0; }
-.wire-field-grid > div { min-width: 0; }
-.wire-field-grid dt { color: var(--muted); font-size: 12px; font-weight: 700; }
-.wire-field-grid dd { margin: 3px 0 0; overflow-wrap: anywhere; font-weight: 600; }
 .account-back { display: inline-block; margin-top: 14px; text-decoration: none; }
 .job-dashboard { min-height: 100vh; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
 .job-sidebar {

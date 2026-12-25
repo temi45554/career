@@ -19,26 +19,10 @@
     <section class="account-card payment-card">
       <p class="eyebrow">MEMBERSHIP ACCESS</p>
       <h1>One step from your dashboard</h1>
-      <p class="account-intro">Send an international bank transfer in USD. Your dashboard stays locked until an administrator confirms the funds arrived.</p>
-      <div class="price-box"><span>CareerPath access</span><strong>$100.00 <small>USD</small></strong></div>
-      <p class="demo-notice">Send the full $100 USD and ask your bank to charge transfer fees separately so the full amount reaches CareerPath. International transfers may take several business days.</p>
-      <section class="wire-details" id="wireDetails" hidden>
-        <h2>International wire instructions</h2>
-        <p>Include this exact reference in the bank transfer details so we can match your payment.</p>
-        <dl class="wire-field-grid">
-          <div><dt>Transfer reference</dt><dd id="wireReference"></dd></div>
-          <div><dt>Amount</dt><dd>$100.00 USD</dd></div>
-          <div><dt>Bank</dt><dd id="wireBankName"></dd></div>
-          <div><dt>Account name</dt><dd id="wireAccountName"></dd></div>
-          <div><dt>Account number</dt><dd id="wireAccountNumber"></dd></div>
-          <div><dt>SWIFT / BIC</dt><dd id="wireSwiftBic"></dd></div>
-          <div><dt>Bank address</dt><dd id="wireBankAddress"></dd></div>
-          <div id="wireIntermediaryRow" hidden><dt>Intermediary bank</dt><dd id="wireIntermediaryBank"></dd></div>
-        </dl>
-        <p class="demo-notice">Click below only after you have instructed your bank to send the transfer. This does not confirm payment: an administrator will verify the funds in the receiving bank account before approving access.</p>
-        <button class="primary-button" id="markTransferSentButton" type="button" hidden>I have sent this transfer</button>
-      </section>
-      <button class="primary-button" id="startTransferButton" type="button">Get transfer instructions</button>
+      <p class="account-intro">Pay securely by card through Paystack. International cards work only when enabled for the CareerPath Paystack account; your card provider may convert the naira charge and apply its own fees.</p>
+      <div class="price-box"><span>CareerPath access</span><strong id="membershipPrice">Loading price…</strong></div>
+      <p class="demo-notice">Paystack confirms the card payment. An administrator will review it before your dashboard is unlocked.</p>
+      <button class="primary-button" id="checkoutButton" type="button">Continue to Paystack</button>
       <p class="form-message" id="paymentMessage" role="status" aria-live="polite"></p>
       <a class="account-back" href="/">Return to home</a>
     </section>

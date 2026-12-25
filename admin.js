@@ -15,6 +15,16 @@ function formatDate(value) {
   return value ? new Date(value).toLocaleString() : "—";
 }
 
+function formatPaymentAmount(payment) {
+  const currency = String(payment.currency || "NGN").toUpperCase();
+  const amountMinor = Number(payment.amountMinor ?? payment.amountCents ?? 0);
+  return new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: currency === "NGN" ? 0 : 2
+  }).format(amountMinor / 100);
+}
+
 function renderTable(headers, rows) {
   if (!rows.length) return '<p class="table-empty">Nothing to show yet.</p>';
   return `<div class="table-scroll"><table><thead><tr>${headers.map(header => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead><tbody>${rows.map(row =>
@@ -24,11 +34,23 @@ function renderTable(headers, rows) {
 
 function renderAdminData() {
   const paidPayments = adminData.payments.filter(payment => payment.paid_at);
+  const totalsByCurrency = paidPayments.reduce((totals, payment) => {
+    const currency = String(payment.currency || "NGN").toUpperCase();
+    totals.set(currency, (totals.get(currency) || 0) + Number(payment.amountMinor ?? payment.amountCents ?? 0));
+    return totals;
+  }, new Map());
+  const paymentTotal = [...totalsByCurrency].map(([currency, amountMinor]) =>
+    new Intl.NumberFormat("en-NG", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: currency === "NGN" ? 0 : 2
+    }).format(amountMinor / 100)
+  ).join(" / ") || "—";
   document.getElementById("statsGrid").innerHTML = [
     ["Registered users", adminData.users.length],
     ["Applications", adminData.applications.length],
     ["Payments received", paidPayments.length],
-    ["Payment total", `$${(paidPayments.reduce((total, payment) => total + payment.amountCents, 0) / 100).toFixed(2)} USD`]
+    ["Payment total", paymentTotal]
   ].map(([label, value]) => `<article class="stat-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></article>`).join("");
 
   const applicationRows = adminData.applications;
@@ -46,7 +68,7 @@ function renderAdminData() {
     ["User", "Amount", "Mode", "Date"],
     paymentRows.slice(0, 5).map(payment => [
       escapeHtml(payment.email),
-      `$${(payment.amountCents / 100).toFixed(2)} ${escapeHtml(payment.currency)}`,
+      escapeHtml(formatPaymentAmount(payment)),
       escapeHtml(payment.mode),
       escapeHtml(formatDate(payment.createdAt))
     ])
@@ -78,7 +100,7 @@ function renderAdminData() {
     ["Reference", "User", "Name", "Amount", "Method / verification", "Reported sent", "Status", "Date", "Review"],
     paymentRows.map(payment => [
       escapeHtml(payment.reference), escapeHtml(payment.email), escapeHtml(payment.name),
-      `$${(payment.amountCents / 100).toFixed(2)} ${escapeHtml(payment.currency)}`,
+      escapeHtml(formatPaymentAmount(payment)),
       payment.wire_reference
         ? `<strong>Manual bank wire</strong><br><small>Confirm the funds arrived in the bank account before approving.</small>`
         : escapeHtml(payment.mode),

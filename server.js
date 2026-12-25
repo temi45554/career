@@ -186,42 +186,93 @@ function throwSupabase(error) {
   if (error) throw Object.assign(new Error(error.message || "Database request failed."), { status: 500 });
 }
 
-function getWireTransferInstructions() {
-  const required = [
-    "WIRE_BANK_NAME", "WIRE_ACCOUNT_NAME", "WIRE_ACCOUNT_NUMBER",
-    "WIRE_SWIFT_BIC", "WIRE_BANK_ADDRESS", "WIRE_ACCOUNT_CURRENCY"
-  ];
-  const missing = required.filter(key => !process.env[key]?.trim());
-  if (missing.length) {
-    console.error(`International wire payment is not configured: ${missing.join(", ")}`);
-    throw Object.assign(new Error("International bank transfer is not set up yet. Please contact support."), { status: 503 });
+function getPaystackSettings() {
+  const secretKey = (process.env.PAYSTACK_SECRET_KEY || "").trim();
+  if (!/^sk_(test|live)_/.test(secretKey)) {
+    throw Object.assign(new Error("Paystack is not configured with a server secret key. Please contact support."), { status: 503 });
   }
-  if (process.env.WIRE_ACCOUNT_CURRENCY.trim().toUpperCase() !== "USD") {
-    console.error("WIRE_ACCOUNT_CURRENCY must be USD because CareerPath charges a fixed USD amount.");
-    throw Object.assign(new Error("International bank transfer is temporarily unavailable. Please contact support."), { status: 503 });
+  const amountNgn = Number(process.env.PAYSTACK_AMOUNT_NGN);
+  if (!Number.isSafeInteger(amountNgn) || amountNgn <= 0 || !Number.isSafeInteger(amountNgn * 100)) {
+    console.error("PAYSTACK_AMOUNT_NGN must be a positive whole number of naira.");
+    throw Object.assign(new Error("Paystack checkout is not configured correctly. Please contact support."), { status: 503 });
   }
-  return {
-    bankName: process.env.WIRE_BANK_NAME.trim(),
-    accountName: process.env.WIRE_ACCOUNT_NAME.trim(),
-    accountNumber: process.env.WIRE_ACCOUNT_NUMBER.trim(),
-    swiftBic: process.env.WIRE_SWIFT_BIC.trim(),
-    bankAddress: process.env.WIRE_BANK_ADDRESS.trim(),
-    currency: "USD",
-    intermediaryBank: (process.env.WIRE_INTERMEDIARY_BANK || "").trim()
-  };
+  return { secretKey, amountNgn, amountMinor: amountNgn * 100 };
 }
 
-async function findActiveWirePayment(userId) {
+async function requestPaystack(endpoint, options = {}) {
+  const { secretKey } = getPaystackSettings();
+  let response;
+  try {
+    response = await fetch(`https://api.paystack.co${endpoint}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        "Content-Type": "application/json",
+        ...(options.headers || {})
+      }
+    });
+  } catch (error) {
+    console.error("Paystack API request failed:", error.message);
+    throw Object.assign(new Error("Could not reach Paystack. Please try again."), { status: 502 });
+  }
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw Object.assign(new Error("Paystack returned an invalid response. Please try again."), { status: 502 });
+  }
+  if (!response.ok || result.status !== true || !result.data) {
+    console.error("Paystack API rejected a request:", response.status, result.message || "No error message returned.");
+    throw Object.assign(new Error("Paystack could not process the request. Check the Paystack account and try again."), { status: 502 });
+  }
+  return result.data;
+}
+
+async function findActivePaystackPayment(userId) {
   const { data, error } = await supabase.from("payments")
-    .select("id,wire_reference,status,wire_submitted_at")
+    .select("id,paystack_reference,paystack_authorization_url,status")
     .eq("user_id", userId)
-    .not("wire_reference", "is", null)
+    .not("paystack_reference", "is", null)
     .in("status", ["checkout_pending", "pending_review"])
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   throwSupabase(error);
   return data;
+}
+
+async function recordPaystackPayment(payment, transaction) {
+  const matchesPayment = transaction.reference === payment.paystack_reference
+    && Number(transaction.amount) === payment.amount_minor
+    && String(transaction.currency || "").toLowerCase() === "ngn";
+  if (!matchesPayment) {
+    console.error("Paystack transaction details did not match payment:", payment.paystack_reference);
+    const { error } = await supabase.from("payments").update({ status: "failed" })
+      .eq("id", payment.id).eq("status", "checkout_pending");
+    throwSupabase(error);
+    return "failed";
+  }
+  if (transaction.status !== "success") {
+    if (["failed", "abandoned", "reversed"].includes(transaction.status)) {
+      const { error } = await supabase.from("payments").update({ status: "failed" })
+        .eq("id", payment.id).eq("status", "checkout_pending");
+      throwSupabase(error);
+      return "failed";
+    }
+    return payment.status;
+  }
+
+  const { data: updated, error: updateError } = await supabase.from("payments").update({
+    status: "pending_review",
+    paystack_transaction_id: Number.isSafeInteger(Number(transaction.id)) ? Number(transaction.id) : null,
+    paid_at: new Date().toISOString()
+  }).eq("id", payment.id).eq("status", "checkout_pending").select("status").maybeSingle();
+  throwSupabase(updateError);
+  if (updated) return updated.status;
+  const { data: current, error: currentError } = await supabase.from("payments")
+    .select("status").eq("id", payment.id).maybeSingle();
+  throwSupabase(currentError);
+  return current ? current.status : payment.status;
 }
 
 function escapeHtml(value) {
@@ -487,7 +538,7 @@ async function handleApi(request, response, url) {
     return true;
   }
 
-  if (method === "GET" && pathname === "/api/wire-transfer") {
+  if (method === "GET" && pathname === "/api/paystack/config") {
     const session = requireRole(request, response, "user");
     if (!session) return true;
     const { data: profile, error } = await supabase.from("profiles")
@@ -501,94 +552,14 @@ async function handleApi(request, response, url) {
       sendJson(response, 200, { next: "/dashboard" });
       return true;
     }
-    const instructions = getWireTransferInstructions();
-    const payment = await findActiveWirePayment(session.sub);
-    sendJson(response, 200, { instructions, payment });
+    const { amountNgn } = getPaystackSettings();
+    sendJson(response, 200, { amountNgn, currency: "NGN" });
     return true;
   }
 
-  if (method === "POST" && pathname === "/api/wire-transfer") {
+  if (method === "POST" && pathname === "/api/paystack/checkout") {
     const session = requireRole(request, response, "user");
     if (!session) return true;
-    const { data: profile, error } = await supabase.from("profiles")
-      .select("payment_approved").eq("id", session.sub).maybeSingle();
-    throwSupabase(error);
-    if (!profile) {
-      sendJson(response, 404, { error: "Account not found." });
-      return true;
-    }
-    if (profile.payment_approved) {
-      sendJson(response, 200, { next: "/dashboard" });
-      return true;
-    }
-    const instructions = getWireTransferInstructions();
-    let payment = await findActiveWirePayment(session.sub);
-    if (!payment) {
-      const { data: createdPayment, error: createError } = await supabase.from("payments")
-        .insert({
-          user_id: session.sub,
-          wire_reference: `CP-${crypto.randomBytes(8).toString("hex").toUpperCase()}`,
-          amount_cents: PRICE_CENTS,
-          currency: "usd",
-          status: "checkout_pending"
-        })
-        .select("id,wire_reference,status,wire_submitted_at")
-        .maybeSingle();
-      if (createError?.code === "23505") {
-        payment = await findActiveWirePayment(session.sub);
-        if (!payment) throwSupabase(createError);
-      } else {
-        throwSupabase(createError);
-        payment = createdPayment;
-      }
-    }
-    sendJson(response, 200, { instructions, payment });
-    return true;
-  }
-
-  const wireTransferSubmission = pathname.match(/^\/api\/wire-transfer\/([0-9a-f-]{36})\/submit$/i);
-  if (method === "POST" && wireTransferSubmission) {
-    const session = requireRole(request, response, "user");
-    if (!session) return true;
-    const { data: payment, error } = await supabase.from("payments")
-      .select("id,status,wire_reference")
-      .eq("id", wireTransferSubmission[1])
-      .eq("user_id", session.sub)
-      .not("wire_reference", "is", null)
-      .maybeSingle();
-    throwSupabase(error);
-    if (!payment) {
-      sendJson(response, 404, { error: "Wire transfer request not found." });
-      return true;
-    }
-    if (payment.status === "pending_review") {
-      sendJson(response, 200, { status: payment.status });
-      return true;
-    }
-    if (payment.status !== "checkout_pending") {
-      sendJson(response, 409, { error: "This transfer request can no longer be submitted." });
-      return true;
-    }
-    const { data: updatedPayment, error: updateError } = await supabase.from("payments")
-      .update({ status: "pending_review", wire_submitted_at: new Date().toISOString() })
-      .eq("id", payment.id).eq("user_id", session.sub).eq("status", "checkout_pending")
-      .select("status").maybeSingle();
-    throwSupabase(updateError);
-    if (!updatedPayment) {
-      sendJson(response, 409, { error: "This transfer request has already changed." });
-      return true;
-    }
-    sendJson(response, 200, { status: updatedPayment.status });
-    return true;
-  }
-
-  if (method === "POST" && pathname === "/api/checkout") {
-    const session = requireRole(request, response, "user");
-    if (!session) return true;
-    if (!stripe) {
-      sendJson(response, 503, { error: "Stripe checkout is not configured." });
-      return true;
-    }
     const { data: profile, error } = await supabase.from("profiles")
       .select("id,email,payment_approved").eq("id", session.sub).maybeSingle();
     throwSupabase(error);
@@ -597,34 +568,151 @@ async function handleApi(request, response, url) {
       return true;
     }
     if (profile.payment_approved) {
-      sendJson(response, 200, { next: "/dashboard", alreadyApproved: true });
+      sendJson(response, 200, { next: "/dashboard" });
       return true;
     }
-    const checkout = await stripe.checkout.sessions.create({
-      mode: "payment",
-      client_reference_id: profile.id,
-      customer_email: profile.email,
-      line_items: [{
-        quantity: 1,
-        price_data: {
-          currency: "usd",
-          unit_amount: PRICE_CENTS,
-          product_data: { name: "CareerPath job-seeker access" }
-        }
-      }],
-      metadata: { user_id: profile.id },
-      success_url: `${APP_URL}/payment?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${APP_URL}/payment?checkout=cancelled`
-    });
-    const { error: paymentError } = await supabase.from("payments").upsert({
-      user_id: profile.id,
-      stripe_checkout_session_id: checkout.id,
-      amount_cents: PRICE_CENTS,
-      currency: "usd",
-      status: "checkout_pending"
-    }, { onConflict: "stripe_checkout_session_id" });
-    throwSupabase(paymentError);
-    sendJson(response, 200, { url: checkout.url });
+    const { amountNgn, amountMinor } = getPaystackSettings();
+    let payment = await findActivePaystackPayment(session.sub);
+    if (payment?.status === "pending_review") {
+      sendJson(response, 409, { error: "Your payment is awaiting administrator approval." });
+      return true;
+    }
+    if (payment?.paystack_authorization_url) {
+      sendJson(response, 200, { url: payment.paystack_authorization_url });
+      return true;
+    }
+
+    const reference = `CP-${crypto.randomBytes(12).toString("hex").toUpperCase()}`;
+    const { data: createdPayment, error: createError } = await supabase.from("payments")
+      .insert({
+        user_id: profile.id,
+        paystack_reference: reference,
+        amount_minor: amountMinor,
+        currency: "ngn",
+        status: "checkout_pending"
+      })
+      .select("id,paystack_reference,status,amount_minor")
+      .maybeSingle();
+    if (createError?.code === "23505") {
+      payment = await findActivePaystackPayment(profile.id);
+      if (payment?.paystack_authorization_url) {
+        sendJson(response, 200, { url: payment.paystack_authorization_url });
+      } else {
+        sendJson(response, 409, { error: "A payment attempt is already being prepared. Please try again shortly." });
+      }
+      return true;
+    }
+    throwSupabase(createError);
+    if (!createdPayment) {
+      throw Object.assign(new Error("Could not save the Paystack payment request."), { status: 500 });
+    }
+
+    let checkout;
+    try {
+      checkout = await requestPaystack("/transaction/initialize", {
+        method: "POST",
+        body: JSON.stringify({
+          email: profile.email,
+          amount: amountMinor,
+          currency: "NGN",
+          reference,
+          callback_url: `${APP_URL}/payment`,
+          channels: ["card"],
+          metadata: { user_id: profile.id }
+        })
+      });
+    } catch (error) {
+      const { error: updateError } = await supabase.from("payments")
+        .update({ status: "failed" }).eq("id", createdPayment.id).eq("status", "checkout_pending");
+      throwSupabase(updateError);
+      throw error;
+    }
+
+    let checkoutUrl;
+    try {
+      checkoutUrl = new URL(checkout.authorization_url);
+    } catch {
+      checkoutUrl = null;
+    }
+    if (checkout.reference !== reference || !checkoutUrl
+        || checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.paystack.com") {
+      const { error: updateError } = await supabase.from("payments")
+        .update({ status: "failed" }).eq("id", createdPayment.id).eq("status", "checkout_pending");
+      throwSupabase(updateError);
+      console.error("Paystack returned an invalid checkout session.");
+      sendJson(response, 502, { error: "Paystack did not return a valid checkout link. Please try again." });
+      return true;
+    }
+    const { data: savedCheckout, error: saveCheckoutError } = await supabase.from("payments")
+      .update({ paystack_authorization_url: checkoutUrl.toString() })
+      .eq("id", createdPayment.id).eq("status", "checkout_pending").select("id").maybeSingle();
+    throwSupabase(saveCheckoutError);
+    if (!savedCheckout) {
+      sendJson(response, 409, { error: "The Paystack checkout has changed. Please refresh and try again." });
+      return true;
+    }
+    sendJson(response, 200, { url: checkoutUrl.toString(), amountNgn });
+    return true;
+  }
+
+  if (method === "GET" && pathname === "/api/paystack/verify") {
+    const session = requireRole(request, response, "user");
+    if (!session) return true;
+    const reference = url.searchParams.get("reference") || "";
+    if (!/^CP-[A-F0-9]{24}$/.test(reference)) {
+      sendJson(response, 400, { error: "Invalid Paystack payment reference." });
+      return true;
+    }
+    const { data: payment, error } = await supabase.from("payments")
+      .select("id,paystack_reference,amount_minor,status")
+      .eq("user_id", session.sub).eq("paystack_reference", reference).maybeSingle();
+    throwSupabase(error);
+    if (!payment) {
+      sendJson(response, 404, { error: "Payment reference not found." });
+      return true;
+    }
+    if (payment.status !== "checkout_pending") {
+      sendJson(response, 200, { status: payment.status });
+      return true;
+    }
+    const transaction = await requestPaystack(`/transaction/verify/${encodeURIComponent(reference)}`, { method: "GET" });
+    const status = await recordPaystackPayment(payment, transaction);
+    sendJson(response, 200, { status });
+    return true;
+  }
+
+  if (method === "POST" && pathname === "/api/paystack/webhook") {
+    const secretKey = (process.env.PAYSTACK_SECRET_KEY || "").trim();
+    if (!/^sk_(test|live)_/.test(secretKey)) {
+      sendJson(response, 503, { error: "Paystack webhook processing is not configured." });
+      return true;
+    }
+    const rawBody = await readBody(request, 1024 * 1024);
+    const signature = request.headers["x-paystack-signature"];
+    const expectedSignature = crypto.createHmac("sha512", secretKey).update(rawBody).digest();
+    const providedSignature = typeof signature === "string" ? Buffer.from(signature, "hex") : Buffer.alloc(0);
+    if (providedSignature.length !== expectedSignature.length
+        || !crypto.timingSafeEqual(providedSignature, expectedSignature)) {
+      sendJson(response, 400, { error: "Invalid Paystack webhook signature." });
+      return true;
+    }
+    let event;
+    try {
+      event = JSON.parse(rawBody.toString("utf8"));
+    } catch {
+      sendJson(response, 400, { error: "Invalid Paystack webhook payload." });
+      return true;
+    }
+    if (event.event === "charge.success" && event.data?.reference) {
+      const { data: payment, error } = await supabase.from("payments")
+        .select("id,paystack_reference,amount_minor,status")
+        .eq("paystack_reference", event.data.reference).maybeSingle();
+      throwSupabase(error);
+      if (payment && payment.status === "checkout_pending") {
+        await recordPaystackPayment(payment, event.data);
+      }
+    }
+    sendJson(response, 200, { received: true });
     return true;
   }
 
@@ -766,7 +854,7 @@ async function handleApi(request, response, url) {
     ] = await Promise.all([
       supabase.from("profiles").select("id,full_name,email,payment_approved,payment_approved_at,created_at").order("created_at", { ascending: false }),
       supabase.from("applications").select("id,user_id,name,email,phone,job_title,qualification,status,registration_email_status,created_at,cv_object_path").order("created_at", { ascending: false }),
-      supabase.from("payments").select("id,user_id,stripe_checkout_session_id,wire_reference,wire_submitted_at,amount_cents,currency,status,paid_at,reviewed_at,created_at").order("created_at", { ascending: false })
+      supabase.from("payments").select("id,user_id,stripe_checkout_session_id,paystack_reference,paystack_transaction_id,wire_reference,wire_submitted_at,amount_cents,amount_minor,currency,status,paid_at,reviewed_at,created_at").order("created_at", { ascending: false })
     ]);
     throwSupabase(profilesError);
     throwSupabase(applicationsError);
@@ -784,8 +872,9 @@ async function handleApi(request, response, url) {
         ...payment,
         email: profileById.get(payment.user_id)?.email || "",
         name: profileById.get(payment.user_id)?.full_name || "",
-        reference: payment.wire_reference || payment.stripe_checkout_session_id || payment.id,
-        mode: payment.wire_reference ? "Manual international wire" : "Stripe",
+        reference: payment.paystack_reference || payment.wire_reference || payment.stripe_checkout_session_id || payment.id,
+        mode: payment.paystack_reference ? "Paystack card" : payment.wire_reference ? "Manual international wire" : "Stripe",
+        amountMinor: payment.amount_minor,
         amountCents: payment.amount_cents,
         createdAt: payment.created_at
       }))
