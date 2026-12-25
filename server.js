@@ -20,11 +20,12 @@ const MAX_CV_BYTES = 5 * 1024 * 1024;
 const MIME_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8"
+  ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml"
 };
 const PUBLIC_FILES = new Set([
   "index.html", "careerpath.register.html", "payment.html", "dashboard.html", "admin.html",
-  "styles.css", "script.js", "register.js", "payment.js", "dashboard.js", "admin.js"
+  "styles.css", "script.js", "register.js", "payment.js", "dashboard.js", "admin.js", "favicon.svg"
 ]);
 const PAGE_ROUTES = new Map([
   ["/", "index.html"],
