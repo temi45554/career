@@ -1,12 +1,97 @@
-const checkoutButton = document.getElementById("checkoutButton");
+const startTransferButton = document.getElementById("startTransferButton");
+const markTransferSentButton = document.getElementById("markTransferSentButton");
+const wireDetails = document.getElementById("wireDetails");
 const paymentMessage = document.getElementById("paymentMessage");
-const checkoutState = new URLSearchParams(window.location.search).get("checkout");
+let activePayment = null;
 let paymentPollAttempts = 0;
+
+function showMessage(message, isError = false) {
+  paymentMessage.textContent = message;
+  paymentMessage.classList.toggle("error", isError);
+}
+
+async function requestJson(url, options) {
+  const response = await fetch(url, options);
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("The server returned an invalid response. Please try again.");
+  }
+  if (!response.ok) throw new Error(result.error || "The request could not be completed.");
+  return result;
+}
+
+function renderTransfer(result) {
+  if (result.next) {
+    window.location.replace(result.next);
+    return;
+  }
+
+  activePayment = result.payment;
+  if (!activePayment) {
+    wireDetails.hidden = true;
+    startTransferButton.hidden = false;
+    startTransferButton.disabled = false;
+    markTransferSentButton.hidden = true;
+    showMessage("Generate a transfer reference before sending money.");
+    return;
+  }
+
+  const instructions = result.instructions;
+  document.getElementById("wireReference").textContent = activePayment.wire_reference;
+  document.getElementById("wireBankName").textContent = instructions.bankName;
+  document.getElementById("wireAccountName").textContent = instructions.accountName;
+  document.getElementById("wireAccountNumber").textContent = instructions.accountNumber;
+  document.getElementById("wireSwiftBic").textContent = instructions.swiftBic;
+  document.getElementById("wireBankAddress").textContent = instructions.bankAddress;
+  const intermediaryRow = document.getElementById("wireIntermediaryRow");
+  intermediaryRow.hidden = !instructions.intermediaryBank;
+  document.getElementById("wireIntermediaryBank").textContent = instructions.intermediaryBank;
+  wireDetails.hidden = false;
+  startTransferButton.hidden = true;
+
+  if (activePayment.status === "pending_review") {
+    markTransferSentButton.hidden = true;
+    showMessage("Transfer reported as sent. An administrator will verify the receiving bank account before unlocking your dashboard.");
+    pollForPaymentReview();
+    return;
+  }
+
+  markTransferSentButton.hidden = false;
+  markTransferSentButton.disabled = false;
+  showMessage("Send exactly $100 USD and include the reference shown above.");
+}
+
+async function loadTransfer() {
+  const result = await requestJson("/api/wire-transfer");
+  renderTransfer(result);
+}
+
+async function pollForPaymentReview() {
+  if (paymentPollAttempts >= 120) {
+    showMessage("Your transfer is awaiting verification. Refresh this page later to check for approval.");
+    return;
+  }
+  paymentPollAttempts += 1;
+  window.setTimeout(async () => {
+    try {
+      const session = await requestJson("/api/session");
+      if (session.user && session.user.paymentApproved) {
+        window.location.replace("/dashboard");
+        return;
+      }
+      const result = await requestJson("/api/wire-transfer");
+      renderTransfer(result);
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  }, 5000);
+}
 
 async function checkPaymentAccess() {
   try {
-    const response = await fetch("/api/session");
-    const session = await response.json();
+    const session = await requestJson("/api/session");
     if (!session.authenticated || session.role !== "user") {
       window.location.replace("/register");
       return;
@@ -15,61 +100,44 @@ async function checkPaymentAccess() {
       window.location.replace("/dashboard");
       return;
     }
-    if (session.user.paymentStatus === "pending_review") {
-      checkoutButton.disabled = true;
-      checkoutButton.textContent = "Payment awaiting review";
-      paymentMessage.textContent = "Stripe confirmed your payment. Your dashboard will open after an administrator approves it.";
-      if (paymentPollAttempts < 120) {
-        paymentPollAttempts += 1;
-        window.setTimeout(checkPaymentAccess, 5000);
-      } else {
-        paymentMessage.textContent += " Refresh this page later to check again.";
-      }
-      return;
-    }
-    if (session.user.paymentStatus === "rejected") {
-      checkoutButton.disabled = true;
-      checkoutButton.textContent = "Payment not approved";
-      paymentMessage.textContent = "Your payment was not approved. Contact CareerPath support for help; please do not pay again.";
-      return;
-    }
-    if (checkoutState === "success") {
-      if (session.user.paymentStatus === "checkout_pending" && paymentPollAttempts < 12) {
-        checkoutButton.disabled = true;
-        checkoutButton.textContent = "Confirming payment...";
-        paymentMessage.textContent = "Stripe is confirming your payment. This page will update automatically.";
-        paymentPollAttempts += 1;
-        window.setTimeout(checkPaymentAccess, 5000);
-        return;
-      }
-      checkoutButton.disabled = false;
-      checkoutButton.textContent = "Continue to secure payment";
-      paymentMessage.textContent = "Payment is not confirmed yet. You can refresh this page or try checkout again.";
-    } else if (checkoutState === "cancelled") {
-      paymentMessage.textContent = "Checkout was cancelled. You can try again when ready.";
-    }
-  } catch {
-    paymentMessage.textContent = "Unable to check your account. Please try again.";
+    await loadTransfer();
+  } catch (error) {
+    showMessage(error.message, true);
   }
 }
 
-checkoutButton.addEventListener("click", async () => {
-  checkoutButton.disabled = true;
-  paymentMessage.textContent = "Preparing secure Stripe checkout...";
+startTransferButton.addEventListener("click", async () => {
+  startTransferButton.disabled = true;
+  showMessage("Preparing your transfer reference...");
   try {
-    const response = await fetch("/api/checkout", { method: "POST" });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Could not start payment.");
-    if (result.next) {
-      window.location.assign(result.next);
-      return;
-    }
-    if (!result.url) throw new Error("Stripe did not return a checkout link.");
-    window.location.assign(result.url);
+    const result = await requestJson("/api/wire-transfer", { method: "POST" });
+    renderTransfer(result);
   } catch (error) {
-    paymentMessage.textContent = error.message;
-    paymentMessage.classList.add("error");
-    checkoutButton.disabled = false;
+    showMessage(error.message, true);
+    startTransferButton.disabled = false;
+  }
+});
+
+markTransferSentButton.addEventListener("click", async () => {
+  if (!activePayment) return;
+  markTransferSentButton.disabled = true;
+  showMessage("Submitting your transfer notification...");
+  try {
+    const result = await requestJson(`/api/wire-transfer/${encodeURIComponent(activePayment.id)}/submit`, {
+      method: "POST"
+    });
+    activePayment.status = result.status;
+    renderTransfer({ payment: activePayment, instructions: {
+      bankName: document.getElementById("wireBankName").textContent,
+      accountName: document.getElementById("wireAccountName").textContent,
+      accountNumber: document.getElementById("wireAccountNumber").textContent,
+      swiftBic: document.getElementById("wireSwiftBic").textContent,
+      bankAddress: document.getElementById("wireBankAddress").textContent,
+      intermediaryBank: document.getElementById("wireIntermediaryBank").textContent
+    } });
+  } catch (error) {
+    showMessage(error.message, true);
+    markTransferSentButton.disabled = false;
   }
 });
 

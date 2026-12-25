@@ -44,7 +44,7 @@ const LEGACY_PAGE_ROUTES = new Map([
 
 const missingEnvironment = [
   "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY",
-  "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "BREVO_API_KEY", "BREVO_SENDER_EMAIL",
+  "BREVO_API_KEY", "BREVO_SENDER_EMAIL",
   "ADMIN_EMAIL", "ADMIN_PASSWORD", "SESSION_SECRET"
 ].filter(key => !process.env[key]);
 if (missingEnvironment.length) {
@@ -75,7 +75,7 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
 const supabaseAuth = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
   auth: { autoRefreshToken: false, persistSession: false }
 });
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
 const sessionSecret = Buffer.from(SESSION_SECRET, "utf8");
 
 function sendJson(response, status, value, headers = {}) {
@@ -184,6 +184,44 @@ function validateSameOrigin(request) {
 
 function throwSupabase(error) {
   if (error) throw Object.assign(new Error(error.message || "Database request failed."), { status: 500 });
+}
+
+function getWireTransferInstructions() {
+  const required = [
+    "WIRE_BANK_NAME", "WIRE_ACCOUNT_NAME", "WIRE_ACCOUNT_NUMBER",
+    "WIRE_SWIFT_BIC", "WIRE_BANK_ADDRESS", "WIRE_ACCOUNT_CURRENCY"
+  ];
+  const missing = required.filter(key => !process.env[key]?.trim());
+  if (missing.length) {
+    console.error(`International wire payment is not configured: ${missing.join(", ")}`);
+    throw Object.assign(new Error("International bank transfer is not set up yet. Please contact support."), { status: 503 });
+  }
+  if (process.env.WIRE_ACCOUNT_CURRENCY.trim().toUpperCase() !== "USD") {
+    console.error("WIRE_ACCOUNT_CURRENCY must be USD because CareerPath charges a fixed USD amount.");
+    throw Object.assign(new Error("International bank transfer is temporarily unavailable. Please contact support."), { status: 503 });
+  }
+  return {
+    bankName: process.env.WIRE_BANK_NAME.trim(),
+    accountName: process.env.WIRE_ACCOUNT_NAME.trim(),
+    accountNumber: process.env.WIRE_ACCOUNT_NUMBER.trim(),
+    swiftBic: process.env.WIRE_SWIFT_BIC.trim(),
+    bankAddress: process.env.WIRE_BANK_ADDRESS.trim(),
+    currency: "USD",
+    intermediaryBank: (process.env.WIRE_INTERMEDIARY_BANK || "").trim()
+  };
+}
+
+async function findActiveWirePayment(userId) {
+  const { data, error } = await supabase.from("payments")
+    .select("id,wire_reference,status,wire_submitted_at")
+    .eq("user_id", userId)
+    .not("wire_reference", "is", null)
+    .in("status", ["checkout_pending", "pending_review"])
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  throwSupabase(error);
+  return data;
 }
 
 function escapeHtml(value) {
@@ -449,9 +487,108 @@ async function handleApi(request, response, url) {
     return true;
   }
 
+  if (method === "GET" && pathname === "/api/wire-transfer") {
+    const session = requireRole(request, response, "user");
+    if (!session) return true;
+    const { data: profile, error } = await supabase.from("profiles")
+      .select("payment_approved").eq("id", session.sub).maybeSingle();
+    throwSupabase(error);
+    if (!profile) {
+      sendJson(response, 404, { error: "Account not found." });
+      return true;
+    }
+    if (profile.payment_approved) {
+      sendJson(response, 200, { next: "/dashboard" });
+      return true;
+    }
+    const instructions = getWireTransferInstructions();
+    const payment = await findActiveWirePayment(session.sub);
+    sendJson(response, 200, { instructions, payment });
+    return true;
+  }
+
+  if (method === "POST" && pathname === "/api/wire-transfer") {
+    const session = requireRole(request, response, "user");
+    if (!session) return true;
+    const { data: profile, error } = await supabase.from("profiles")
+      .select("payment_approved").eq("id", session.sub).maybeSingle();
+    throwSupabase(error);
+    if (!profile) {
+      sendJson(response, 404, { error: "Account not found." });
+      return true;
+    }
+    if (profile.payment_approved) {
+      sendJson(response, 200, { next: "/dashboard" });
+      return true;
+    }
+    const instructions = getWireTransferInstructions();
+    let payment = await findActiveWirePayment(session.sub);
+    if (!payment) {
+      const { data: createdPayment, error: createError } = await supabase.from("payments")
+        .insert({
+          user_id: session.sub,
+          wire_reference: `CP-${crypto.randomBytes(8).toString("hex").toUpperCase()}`,
+          amount_cents: PRICE_CENTS,
+          currency: "usd",
+          status: "checkout_pending"
+        })
+        .select("id,wire_reference,status,wire_submitted_at")
+        .maybeSingle();
+      if (createError?.code === "23505") {
+        payment = await findActiveWirePayment(session.sub);
+        if (!payment) throwSupabase(createError);
+      } else {
+        throwSupabase(createError);
+        payment = createdPayment;
+      }
+    }
+    sendJson(response, 200, { instructions, payment });
+    return true;
+  }
+
+  const wireTransferSubmission = pathname.match(/^\/api\/wire-transfer\/([0-9a-f-]{36})\/submit$/i);
+  if (method === "POST" && wireTransferSubmission) {
+    const session = requireRole(request, response, "user");
+    if (!session) return true;
+    const { data: payment, error } = await supabase.from("payments")
+      .select("id,status,wire_reference")
+      .eq("id", wireTransferSubmission[1])
+      .eq("user_id", session.sub)
+      .not("wire_reference", "is", null)
+      .maybeSingle();
+    throwSupabase(error);
+    if (!payment) {
+      sendJson(response, 404, { error: "Wire transfer request not found." });
+      return true;
+    }
+    if (payment.status === "pending_review") {
+      sendJson(response, 200, { status: payment.status });
+      return true;
+    }
+    if (payment.status !== "checkout_pending") {
+      sendJson(response, 409, { error: "This transfer request can no longer be submitted." });
+      return true;
+    }
+    const { data: updatedPayment, error: updateError } = await supabase.from("payments")
+      .update({ status: "pending_review", wire_submitted_at: new Date().toISOString() })
+      .eq("id", payment.id).eq("user_id", session.sub).eq("status", "checkout_pending")
+      .select("status").maybeSingle();
+    throwSupabase(updateError);
+    if (!updatedPayment) {
+      sendJson(response, 409, { error: "This transfer request has already changed." });
+      return true;
+    }
+    sendJson(response, 200, { status: updatedPayment.status });
+    return true;
+  }
+
   if (method === "POST" && pathname === "/api/checkout") {
     const session = requireRole(request, response, "user");
     if (!session) return true;
+    if (!stripe) {
+      sendJson(response, 503, { error: "Stripe checkout is not configured." });
+      return true;
+    }
     const { data: profile, error } = await supabase.from("profiles")
       .select("id,email,payment_approved").eq("id", session.sub).maybeSingle();
     throwSupabase(error);
@@ -492,6 +629,10 @@ async function handleApi(request, response, url) {
   }
 
   if (method === "POST" && pathname === "/api/stripe/webhook") {
+    if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) {
+      sendJson(response, 503, { error: "Stripe webhook processing is not configured." });
+      return true;
+    }
     const rawBody = await readBody(request, 1024 * 1024);
     const signature = request.headers["stripe-signature"];
     let event;
@@ -625,7 +766,7 @@ async function handleApi(request, response, url) {
     ] = await Promise.all([
       supabase.from("profiles").select("id,full_name,email,payment_approved,payment_approved_at,created_at").order("created_at", { ascending: false }),
       supabase.from("applications").select("id,user_id,name,email,phone,job_title,qualification,status,registration_email_status,created_at,cv_object_path").order("created_at", { ascending: false }),
-      supabase.from("payments").select("id,user_id,stripe_checkout_session_id,amount_cents,currency,status,paid_at,reviewed_at,created_at").order("created_at", { ascending: false })
+      supabase.from("payments").select("id,user_id,stripe_checkout_session_id,wire_reference,wire_submitted_at,amount_cents,currency,status,paid_at,reviewed_at,created_at").order("created_at", { ascending: false })
     ]);
     throwSupabase(profilesError);
     throwSupabase(applicationsError);
@@ -643,8 +784,8 @@ async function handleApi(request, response, url) {
         ...payment,
         email: profileById.get(payment.user_id)?.email || "",
         name: profileById.get(payment.user_id)?.full_name || "",
-        reference: payment.stripe_checkout_session_id || payment.id,
-        mode: "Stripe",
+        reference: payment.wire_reference || payment.stripe_checkout_session_id || payment.id,
+        mode: payment.wire_reference ? "Manual international wire" : "Stripe",
         amountCents: payment.amount_cents,
         createdAt: payment.created_at
       }))
@@ -692,15 +833,19 @@ async function handleApi(request, response, url) {
     const [, id, action] = paymentReview;
     const status = action === "approve" ? "approved" : "rejected";
     const { data: payment, error: paymentError } = await supabase.from("payments")
-      .select("id,user_id,status").eq("id", id).maybeSingle();
+      .select("id,user_id,status,wire_reference,paid_at").eq("id", id).maybeSingle();
     throwSupabase(paymentError);
     if (!payment || payment.status !== "pending_review") {
       sendJson(response, 409, { error: "Only completed payments can be reviewed." });
       return true;
     }
     const reviewedAt = new Date().toISOString();
+    const paymentUpdate = { status, reviewed_at: reviewedAt };
+    if (action === "approve" && payment.wire_reference && !payment.paid_at) {
+      paymentUpdate.paid_at = reviewedAt;
+    }
     const { data: updatedPayment, error: updatePaymentError } = await supabase.from("payments")
-      .update({ status, reviewed_at: reviewedAt }).eq("id", id).eq("status", "pending_review")
+      .update(paymentUpdate).eq("id", id).eq("status", "pending_review")
       .select("id").maybeSingle();
     throwSupabase(updatePaymentError);
     if (!updatedPayment) {

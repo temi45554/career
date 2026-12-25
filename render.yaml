@@ -21,14 +21,22 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-      - key: STRIPE_SECRET_KEY
-        sync: false
-      - key: STRIPE_WEBHOOK_SECRET
-        sync: false
       - key: BREVO_API_KEY
         sync: false
       - key: BREVO_SENDER_EMAIL
         sync: false
+      - key: WIRE_BANK_NAME
+        sync: false
+      - key: WIRE_ACCOUNT_NAME
+        sync: false
+      - key: WIRE_ACCOUNT_NUMBER
+        sync: false
+      - key: WIRE_SWIFT_BIC
+        sync: false
+      - key: WIRE_BANK_ADDRESS
+        sync: false
+      - key: WIRE_ACCOUNT_CURRENCY
+        value: USD
       - key: BREVO_SENDER_NAME
         value: CareerPath
       - key: ADMIN_EMAIL

@@ -75,14 +75,20 @@ function renderAdminData() {
     ])
   );
   document.getElementById("paymentsTable").innerHTML = renderTable(
-    ["Reference", "User", "Name", "Amount", "Status", "Date", "Review"],
+    ["Reference", "User", "Name", "Amount", "Method / verification", "Reported sent", "Status", "Date", "Review"],
     paymentRows.map(payment => [
       escapeHtml(payment.reference), escapeHtml(payment.email), escapeHtml(payment.name),
       `$${(payment.amountCents / 100).toFixed(2)} ${escapeHtml(payment.currency)}`,
+      payment.wire_reference
+        ? `<strong>Manual bank wire</strong><br><small>Confirm the funds arrived in the bank account before approving.</small>`
+        : escapeHtml(payment.mode),
+      payment.wire_reference
+        ? escapeHtml(payment.wire_submitted_at ? formatDate(payment.wire_submitted_at) : "Not reported")
+        : "—",
       `<span class="status-badge ${payment.status === "approved" ? "status-paid" : ""}">${escapeHtml(payment.status.replaceAll("_", " "))}</span>`,
       escapeHtml(formatDate(payment.createdAt)),
       payment.status === "pending_review"
-        ? `<div class="review-actions"><button class="review-button approve" data-review-payment="${escapeHtml(payment.id)}" data-action="approve">Approve access</button><button class="review-button reject" data-review-payment="${escapeHtml(payment.id)}" data-action="reject">Reject</button></div>`
+        ? `<div class="review-actions"><button class="review-button approve" data-review-payment="${escapeHtml(payment.id)}" data-wire-payment="${payment.wire_reference ? "true" : "false"}" data-action="approve">${payment.wire_reference ? "Confirm funds &amp; unlock" : "Approve access"}</button><button class="review-button reject" data-review-payment="${escapeHtml(payment.id)}" data-action="reject">Reject</button></div>`
         : "—"
     ])
   );
@@ -163,7 +169,9 @@ document.addEventListener("click", async event => {
     const successMessage = button.dataset.reviewApplication && button.dataset.action !== "reject"
       ? "Application accepted and registration invitation emailed."
       : button.dataset.reviewPayment && button.dataset.action === "approve"
-        ? "Payment approved. The user's dashboard is now unlocked."
+        ? button.dataset.wirePayment === "true"
+          ? "Funds confirmed. The user's dashboard is now unlocked."
+          : "Payment approved. The user's dashboard is now unlocked."
         : "Review updated.";
     await loadAdminData();
     dataMessage.textContent = successMessage;

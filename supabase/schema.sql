@@ -44,6 +44,8 @@ create table if not exists public.payments (
   user_id uuid not null references auth.users(id) on delete cascade,
   stripe_checkout_session_id text unique,
   stripe_payment_intent_id text,
+  wire_reference text,
+  wire_submitted_at timestamptz,
   amount_cents integer not null check (amount_cents = 10000),
   currency text not null default 'usd' check (currency = 'usd'),
   status text not null default 'checkout_pending'
@@ -53,9 +55,18 @@ create table if not exists public.payments (
   created_at timestamptz not null default now()
 );
 
+alter table public.payments add column if not exists wire_reference text;
+alter table public.payments add column if not exists wire_submitted_at timestamptz;
+
 create index if not exists applications_email_status_idx on public.applications (lower(email), status);
 create index if not exists applications_user_created_idx on public.applications (user_id, created_at desc);
 create index if not exists payments_user_created_idx on public.payments (user_id, created_at desc);
+create unique index if not exists payments_wire_reference_idx
+  on public.payments (wire_reference)
+  where wire_reference is not null;
+create unique index if not exists payments_one_active_wire_per_user_idx
+  on public.payments (user_id)
+  where wire_reference is not null and status in ('checkout_pending', 'pending_review');
 create index if not exists invites_email_expiry_idx on public.registration_invites (lower(email), expires_at);
 create unique index if not exists registration_invites_one_active_per_application_idx
   on public.registration_invites (application_id)
