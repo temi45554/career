@@ -1,11 +1,14 @@
 # CareerPath
 
-CareerPath is a Node.js job application site. Applicants submit a job title and
-CV. An administrator reviews applications and emails an invitation to accepted
-applicants. Invitees register with their name, email, and password, pay the
-configured membership fee by card through Paystack, and wait for an administrator
-to approve the confirmed payment. Only applicants with an approved payment can
-open their dashboard, where accepted applications appear in their Workspace.
+CareerPath is a Node.js job application site. Applicants submit a job title,
+department, and CV. An administrator reviews applications and emails an
+invitation to accepted applicants. Invitees register with their name, email, and
+password, pay the configured membership fee by card through Paystack, and wait
+for an administrator to approve the confirmed payment. Only applicants with an
+approved payment can open their dashboard, where accepted applications and
+assigned work appear. Admins assign tasks to eligible workers by department;
+workers post progress, submit project links or files, and admins review those
+updates in Work Management.
 
 ## Local setup
 
@@ -13,8 +16,9 @@ Requirements: Node.js 22 or newer, a Supabase project, a Paystack business
 account, and a Brevo account with a verified sender.
 
 1. In Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql).
-   Re-run it after updating this project so existing payment tables get the
-   Paystack fields and currency support.
+   Re-run it after updating this project so existing tables get the latest
+   fields, work-management tables, and private storage buckets. Use the
+   dedicated CareerPath Supabase project for this schema.
 2. Copy `.env.example` to `.env` and set the variables described below. Keep
    `.env` private; never commit or share provider secrets.
 3. Use your Paystack **test secret key** locally while testing, then install and
@@ -46,8 +50,9 @@ created through public registration.
 - `BREVO_SENDER_EMAIL`: sender address verified in Brevo.
 - `ADMIN_EMAIL` and `ADMIN_PASSWORD`: administrator login.
 - `SESSION_SECRET`: long, random secret for signing secure session cookies.
-- `APP_BASE_URL`: public site origin, with no trailing slash; for example
-  `https://your-service.onrender.com`.
+- `APP_BASE_URL`: public frontend origin, with no trailing slash; for example
+  `https://your-site.netlify.app`. Registration and work emails link to this
+  origin.
 
 `BREVO_SENDER_NAME` is optional and defaults to `CareerPath`. `PORT` is supplied
 by Render in deployment and defaults to `3000` locally. The old Stripe webhook
@@ -58,10 +63,14 @@ variables are configured.
 
 ### Supabase
 
-The schema creates profiles, applications, invitation tokens, payment records,
-and a private `careerpath-cvs` Storage bucket. All database tables have RLS
-enabled. The service-role key is used only by the server; do not add it to
-frontend JavaScript. Keep the bucket private.
+The schema creates profiles, departments, applications, invitation tokens,
+payment records, work tasks, worker progress updates, and private
+`careerpath-cvs` and `careerpath-work` Storage buckets. All database tables
+have RLS enabled. The service-role key is used only by the server; do not add it
+to frontend JavaScript. Keep both buckets private. Work assignment is limited to
+accepted applicants who have registered and have approved dashboard access.
+Work links must use HTTPS. Attachments are limited to 5 MB and are shared using
+short-lived signed links.
 
 ### Paystack
 
@@ -98,8 +107,8 @@ panel shows the failure and offers a resend action.
    containing `render.yaml`.
 2. Add the Supabase, Paystack, Brevo, and admin environment variables in Render.
    Keep secret keys private.
-3. Set `APP_BASE_URL` to the HTTPS Render service URL, then configure the
-   Paystack webhook URL shown above.
+3. Set `APP_BASE_URL` to the HTTPS frontend origin (for example, your Netlify
+   site URL), then configure the Paystack webhook URL shown above.
 4. Run `supabase/schema.sql` in the production Supabase project before accepting
    real applications or payments.
 

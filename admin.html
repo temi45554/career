@@ -34,6 +34,7 @@
         <button class="admin-nav-item active" data-section="overview">Overview</button>
         <button class="admin-nav-item" data-section="users">Users</button>
         <button class="admin-nav-item" data-section="applications">Applications</button>
+        <button class="admin-nav-item" data-section="work">Work management</button>
         <button class="admin-nav-item" data-section="payments">Payments</button>
       </nav>
       <button class="sidebar-logout" id="adminLogout" type="button">Log out</button>
@@ -51,6 +52,31 @@
       </section>
       <section class="admin-section" id="section-users" hidden><div class="admin-panel"><h2>Registered users</h2><div id="usersTable"></div></div></section>
       <section class="admin-section" id="section-applications" hidden><div class="admin-panel"><h2>Job applications</h2><div id="applicationsTable"></div></div></section>
+      <section class="admin-section" id="section-work" hidden>
+        <div class="admin-panel">
+          <h2>Assign work</h2>
+          <p>Choose an accepted applicant who has registered and has approved dashboard access. They will receive an email with a link to their work dashboard.</p>
+          <form id="assignWorkForm" class="account-form work-assignment-form">
+            <label>Worker
+              <select id="workWorkerSelect" name="applicationId" required>
+                <option value="">Loading eligible workers…</option>
+              </select>
+            </label>
+            <label>Task title
+              <input type="text" name="title" maxlength="120" required placeholder="e.g. Build the landing page">
+            </label>
+            <label class="full-field">Instructions
+              <textarea name="instructions" rows="4" maxlength="4000" required placeholder="Describe the work, expected result, and any requirements."></textarea>
+            </label>
+            <label>Due date (optional)
+              <input type="date" name="dueDate">
+            </label>
+            <button class="primary-button" type="submit">Assign work &amp; email worker</button>
+          </form>
+        </div>
+        <div class="admin-panel"><h2>Accepted workers by department</h2><div id="workWorkersTable"></div></div>
+        <div class="admin-panel"><h2>Assigned work and worker updates</h2><div id="workTasksTable"></div></div>
+      </section>
       <section class="admin-section" id="section-payments" hidden><div class="admin-panel"><h2>Membership payments</h2><div id="paymentsTable"></div></div></section>
     </main>
   </div>

@@ -20,6 +20,7 @@
       <nav class="job-sidebar-nav" aria-label="Dashboard sections">
         <button type="button" class="job-nav-item active" data-section="overview">Overview</button>
         <button type="button" class="job-nav-item" data-section="workspace">Workspace</button>
+        <button type="button" class="job-nav-item" data-section="work">My work</button>
         <button type="button" class="job-nav-item" data-section="profile">My profile</button>
         <button type="button" class="job-nav-item" data-section="membership">Membership</button>
       </nav>
@@ -59,6 +60,11 @@
             <h2 class="paid-status">Active</h2>
             <p>Payment approved by the CareerPath team</p>
           </article>
+          <article class="dashboard-card">
+            <p class="eyebrow">ASSIGNED WORK</p>
+            <h2 id="workTaskCount">0</h2>
+            <button class="dashboard-text-link" type="button" data-open-section="work">Open my work</button>
+          </article>
         </div>
         <section class="dashboard-card">
           <p class="eyebrow">LATEST ACTIVITY</p>
@@ -74,6 +80,15 @@
           <p>Track the jobs you applied for and see their current review status.</p>
         </div>
         <div class="dashboard-card" id="applicationsList"><p>Loading your applications...</p></div>
+      </section>
+
+      <section class="job-dashboard-section" id="section-work" hidden>
+        <div class="dashboard-section-heading">
+          <p class="eyebrow">YOUR ASSIGNED PROJECTS</p>
+          <h2>My work</h2>
+          <p>Share progress, submit a project link, or attach a file. Your updates are visible to the CareerPath admin.</p>
+        </div>
+        <div id="workTasksList"><div class="dashboard-card"><p>Loading your work…</p></div></div>
       </section>
 
       <section class="job-dashboard-section" id="section-profile" hidden>

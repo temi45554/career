@@ -510,6 +510,34 @@ button:disabled { opacity: .65; cursor: wait; }
 .dashboard-welcome h2 { margin: 0; font: 800 29px "Manrope", sans-serif; letter-spacing: -1px; }
 .dashboard-welcome > p:last-child { color: var(--muted); margin-bottom: 0; }
 .dashboard-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.dashboard-grid > .dashboard-card { min-width: 0; }
+.work-task-card { display: grid; gap: 15px; margin-bottom: 16px; }
+.work-task-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+.work-task-heading h2 { overflow-wrap: anywhere; }
+.work-task-heading .eyebrow { margin: 0 0 5px; }
+.work-task-instructions, .work-task-due { margin: 0; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
+.work-update-history { border-top: 1px solid var(--line); padding-top: 14px; }
+.work-update-history h3 { margin: 0 0 10px; font: 700 16px "Manrope", sans-serif; }
+.work-update-row { display: grid; justify-items: start; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.work-update-row p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.work-update-row a { color: var(--green); font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.work-empty-updates { margin: 0; color: var(--muted); }
+.work-update-form { border-top: 1px solid var(--line); padding-top: 16px; }
+.work-update-form textarea, .work-assignment-form textarea, .work-assignment-form select {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 11px 12px;
+  background: white;
+  color: var(--ink);
+}
+.work-update-form textarea, .work-assignment-form textarea { resize: vertical; }
+.work-update-form textarea { min-height: 90px; }
+.work-assignment-form { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.work-assignment-form .full-field { grid-column: 1 / -1; }
+.work-update-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.status-failed { background: #fae9e7; color: #983d35; }
 .dashboard-card {
   background: white;
   border: 1px solid rgba(25,33,29,.08);
@@ -619,6 +647,10 @@ button:disabled { opacity: .65; cursor: wait; }
 .review-button.approve { background: #e5f1e8; color: var(--green-dark); }
 .review-button.reject { background: #fae9e7; color: #983d35; }
 .review-button:disabled { opacity: .6; cursor: wait; }
+.work-admin-update { display: grid; justify-items: start; gap: 5px; padding: 9px 0; border-bottom: 1px solid #edf0ed; }
+.work-admin-update:last-child { border-bottom: 0; }
+.work-admin-update p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.work-admin-update a { font-size: 12px; }
 
 @media (max-width: 900px) {
   .topbar { position: sticky; }
@@ -734,6 +766,8 @@ button:disabled { opacity: .65; cursor: wait; }
   .dashboard-welcome { padding: 20px; }
   .dashboard-welcome h2 { font-size: 25px; }
   .dashboard-grid { grid-template-columns: 1fr; }
+  .work-assignment-form { grid-template-columns: 1fr; }
+  .work-assignment-form .full-field { grid-column: auto; }
   .admin-layout { display: flex; flex-direction: column; }
   .admin-sidebar { position: relative; height: auto; padding: 14px; }
   .sidebar-caption { margin: 18px 6px 8px; }

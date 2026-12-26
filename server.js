@@ -15,8 +15,10 @@ const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
 const PRICE_CENTS = 10000;
 const CV_BUCKET = "careerpath-cvs";
+const WORK_BUCKET = "careerpath-work";
 const SESSION_MAX_AGE = 8 * 60 * 60;
 const MAX_CV_BYTES = 5 * 1024 * 1024;
+const MAX_WORK_FILE_BYTES = 5 * 1024 * 1024;
 const MIME_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -377,6 +379,7 @@ function validateApplication(body) {
     email: typeof body.email === "string" ? body.email.trim().toLowerCase() : "",
     phone: typeof body.phone === "string" ? body.phone.trim() : "",
     jobTitle: typeof body.job === "string" ? body.job.trim() : "",
+    department: typeof body.department === "string" ? body.department.trim().replace(/\s+/g, " ") : "",
     qualification: typeof body.qualification === "string" ? body.qualification.trim() : "",
     message: typeof body.message === "string" ? body.message.trim() : ""
   };
@@ -388,9 +391,19 @@ function validateApplication(body) {
     errors.push("Enter a phone number with 7 to 15 digits. International numbers and country codes are supported.");
   }
   if (value.jobTitle.length < 2 || value.jobTitle.length > 120) errors.push("Enter the job title you are applying for.");
+  if (value.department.length < 2 || value.department.length > 80) errors.push("Enter a department name.");
   if (!value.qualification || value.qualification.length > 120) errors.push("Select a qualification.");
   if (value.message.length < 5 || value.message.length > 3000) errors.push("Add a short message about your experience.");
   return { value, errors };
+}
+
+async function findOrCreateDepartment(name) {
+  const { data, error } = await supabase.from("departments").upsert({
+    name,
+    name_key: name.toLowerCase()
+  }, { onConflict: "name_key" }).select("id").single();
+  throwSupabase(error);
+  return data.id;
 }
 
 async function saveCv(input) {
@@ -424,6 +437,73 @@ async function saveCv(input) {
   });
   throwSupabase(error);
   return { objectPath, originalName };
+}
+
+async function saveWorkAttachment(input) {
+  if (!input || typeof input.name !== "string" || typeof input.data !== "string") {
+    throw Object.assign(new Error("Choose a supported work file."), { status: 400 });
+  }
+  const originalName = path.basename(input.name.replace(/\\/g, "/")).replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
+  const extension = path.extname(originalName).toLowerCase();
+  const acceptedTypes = {
+    ".pdf": { mime: "application/pdf", signature: Buffer.from("%PDF-") },
+    ".doc": { mime: "application/msword", signature: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) },
+    ".docx": { mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", signature: Buffer.from([0x50, 0x4b, 0x03, 0x04]) },
+    ".jpg": { mime: "image/jpeg", signature: Buffer.from([0xff, 0xd8, 0xff]) },
+    ".jpeg": { mime: "image/jpeg", signature: Buffer.from([0xff, 0xd8, 0xff]) },
+    ".png": { mime: "image/png", signature: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
+    ".txt": { mime: "text/plain", signature: null }
+  };
+  const expected = acceptedTypes[extension];
+  if (!expected) throw Object.assign(new Error("Work files must be PDF, DOC, DOCX, JPG, PNG, or TXT."), { status: 400 });
+  const encoded = input.data.match(/^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/);
+  if (!encoded || encoded[1] !== expected.mime) {
+    throw Object.assign(new Error("The work file type does not match its filename."), { status: 400 });
+  }
+  const bytes = Buffer.from(encoded[2], "base64");
+  if (!bytes.length || bytes.length > MAX_WORK_FILE_BYTES) {
+    throw Object.assign(new Error("Work files must be smaller than 5 MB."), { status: 400 });
+  }
+  if (expected.signature && !bytes.subarray(0, expected.signature.length).equals(expected.signature)) {
+    throw Object.assign(new Error("The uploaded work file is not valid."), { status: 400 });
+  }
+  if (extension === ".txt" && (bytes.includes(0) || !Buffer.from(bytes.toString("utf8"), "utf8").equals(bytes))) {
+    throw Object.assign(new Error("The uploaded work file is not valid."), { status: 400 });
+  }
+  const objectPath = `${crypto.randomUUID()}${extension}`;
+  const { error } = await supabase.storage.from(WORK_BUCKET).upload(objectPath, bytes, {
+    contentType: expected.mime,
+    upsert: false
+  });
+  throwSupabase(error);
+  return { objectPath, originalName };
+}
+
+function validateHttpsLink(value) {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string" || value.length > 2048) {
+    throw Object.assign(new Error("Enter a valid HTTPS project link."), { status: 400 });
+  }
+  let link;
+  try {
+    link = new URL(value);
+  } catch {
+    throw Object.assign(new Error("Enter a valid HTTPS project link."), { status: 400 });
+  }
+  if (link.protocol !== "https:" || !link.hostname || link.username || link.password) {
+    throw Object.assign(new Error("Project links must use HTTPS."), { status: 400 });
+  }
+  return link.toString();
+}
+
+async function addSignedWorkFileLinks(updates) {
+  return Promise.all(updates.map(async update => {
+    if (!update.attachment_object_path) return { ...update, file_url: null };
+    const { data, error } = await supabase.storage.from(WORK_BUCKET)
+      .createSignedUrl(update.attachment_object_path, 300);
+    throwSupabase(error);
+    return { ...update, file_url: data.signedUrl };
+  }));
 }
 
 async function handleApi(request, response, url) {
@@ -784,9 +864,35 @@ async function handleApi(request, response, url) {
       return true;
     }
     const { data: applications, error: applicationsError } = await supabase.from("applications")
-      .select("id,job_title,qualification,status,created_at")
+      .select("id,department_id,job_title,qualification,status,created_at")
       .eq("user_id", profile.id).eq("status", "accepted").order("accepted_at", { ascending: false });
     throwSupabase(applicationsError);
+    const { data: tasks, error: tasksError } = await supabase.from("work_tasks")
+      .select("id,department_id,title,instructions,due_date,status,created_at,updated_at,completed_at")
+      .eq("user_id", profile.id).order("created_at", { ascending: false });
+    throwSupabase(tasksError);
+    const departmentIds = [...new Set([...(applications || []), ...(tasks || [])]
+      .map(record => record.department_id).filter(Boolean))];
+    let departments = [];
+    if (departmentIds.length) {
+      const { data, error } = await supabase.from("departments").select("id,name").in("id", departmentIds);
+      throwSupabase(error);
+      departments = data || [];
+    }
+    const departmentById = new Map(departments.map(department => [department.id, department.name]));
+    let updates = [];
+    if (tasks?.length) {
+      const { data, error } = await supabase.from("work_updates")
+        .select("id,task_id,status,message,link_url,attachment_name,attachment_object_path,created_at")
+        .in("task_id", tasks.map(task => task.id)).order("created_at", { ascending: false });
+      throwSupabase(error);
+      updates = await addSignedWorkFileLinks(data || []);
+    }
+    const updatesByTask = new Map();
+    updates.forEach(update => {
+      if (!updatesByTask.has(update.task_id)) updatesByTask.set(update.task_id, []);
+      updatesByTask.get(update.task_id).push(update);
+    });
     sendJson(response, 200, {
       user: {
         id: profile.id, name: profile.full_name, email: profile.email,
@@ -796,8 +902,14 @@ async function handleApi(request, response, url) {
         id: application.id,
         job: application.job_title,
         qualification: application.qualification,
+        department: departmentById.get(application.department_id) || "Unassigned",
         status: application.status,
         submittedAt: application.created_at
+      })),
+      workTasks: (tasks || []).map(task => ({
+        ...task,
+        department: departmentById.get(task.department_id) || "Unassigned",
+        updates: updatesByTask.get(task.id) || []
       }))
     });
     return true;
@@ -818,9 +930,11 @@ async function handleApi(request, response, url) {
       throwSupabase(error);
       if (profile && profile.email.toLowerCase() === value.email) userId = profile.id;
     }
+    const departmentId = await findOrCreateDepartment(value.department);
     const cv = await saveCv(body.cv);
     const { data: application, error } = await supabase.from("applications").insert({
       user_id: userId,
+      department_id: departmentId,
       name: value.name,
       email: value.email,
       phone: value.phone,
@@ -859,24 +973,69 @@ async function handleApi(request, response, url) {
     const [
       { data: profiles, error: profilesError },
       { data: applications, error: applicationsError },
-      { data: payments, error: paymentsError }
+      { data: payments, error: paymentsError },
+      { data: departments, error: departmentsError },
+      { data: workTasks, error: workTasksError },
+      { data: workUpdates, error: workUpdatesError }
     ] = await Promise.all([
       supabase.from("profiles").select("id,full_name,email,payment_approved,payment_approved_at,created_at").order("created_at", { ascending: false }),
-      supabase.from("applications").select("id,user_id,name,email,phone,job_title,qualification,status,registration_email_status,created_at,cv_object_path").order("created_at", { ascending: false }),
-      supabase.from("payments").select("id,user_id,stripe_checkout_session_id,paystack_reference,paystack_transaction_id,wire_reference,wire_submitted_at,amount_cents,amount_minor,currency,status,paid_at,reviewed_at,created_at").order("created_at", { ascending: false })
+      supabase.from("applications").select("id,user_id,department_id,name,email,phone,job_title,qualification,status,registration_email_status,created_at,cv_object_path").order("created_at", { ascending: false }),
+      supabase.from("payments").select("id,user_id,stripe_checkout_session_id,paystack_reference,paystack_transaction_id,wire_reference,wire_submitted_at,amount_cents,amount_minor,currency,status,paid_at,reviewed_at,created_at").order("created_at", { ascending: false }),
+      supabase.from("departments").select("id,name").order("name"),
+      supabase.from("work_tasks").select("id,user_id,application_id,department_id,title,instructions,due_date,status,assignment_email_status,created_at,updated_at,completed_at").order("created_at", { ascending: false }),
+      supabase.from("work_updates").select("id,task_id,user_id,status,message,link_url,attachment_name,attachment_object_path,created_at").order("created_at", { ascending: false })
     ]);
     throwSupabase(profilesError);
     throwSupabase(applicationsError);
     throwSupabase(paymentsError);
+    throwSupabase(departmentsError);
+    throwSupabase(workTasksError);
+    throwSupabase(workUpdatesError);
     const profileById = new Map((profiles || []).map(profile => [profile.id, profile]));
+    const departmentById = new Map((departments || []).map(department => [department.id, department]));
+    const signedWorkUpdates = await addSignedWorkFileLinks(workUpdates || []);
+    const updatesByTask = new Map();
+    signedWorkUpdates.forEach(update => {
+      if (!updatesByTask.has(update.task_id)) updatesByTask.set(update.task_id, []);
+      updatesByTask.get(update.task_id).push(update);
+    });
+    const applicationById = new Map((applications || []).map(application => [application.id, application]));
     sendJson(response, 200, {
       users: (profiles || []).map(profile => ({ ...profile, createdAt: profile.created_at })),
       applications: (applications || []).map(application => ({
         ...application,
+        department: departmentById.get(application.department_id)?.name || "",
         job: application.job_title,
         submittedAt: application.created_at,
         hasCv: Boolean(application.cv_object_path)
       })),
+      departments: departments || [],
+      workers: (applications || []).filter(application =>
+        application.status === "accepted" && application.user_id && profileById.has(application.user_id)
+      ).map(application => {
+        const profile = profileById.get(application.user_id);
+        return {
+          applicationId: application.id,
+          userId: profile.id,
+          name: profile.full_name || application.name,
+          email: profile.email || application.email,
+          job: application.job_title,
+          department: departmentById.get(application.department_id)?.name || "Unassigned",
+          paymentApproved: profile.payment_approved
+        };
+      }),
+      workTasks: (workTasks || []).map(task => {
+        const profile = profileById.get(task.user_id);
+        const application = applicationById.get(task.application_id);
+        return {
+          ...task,
+          name: profile?.full_name || "",
+          email: profile?.email || "",
+          job: application?.job_title || "",
+          department: departmentById.get(task.department_id)?.name || "Unassigned",
+          updates: updatesByTask.get(task.id) || []
+        };
+      }),
       payments: (payments || []).map(payment => ({
         ...payment,
         email: profileById.get(payment.user_id)?.email || "",
@@ -888,6 +1047,197 @@ async function handleApi(request, response, url) {
         createdAt: payment.created_at
       }))
     });
+    return true;
+  }
+
+  const workTaskEmail = pathname.match(/^\/api\/admin\/work\/tasks\/([0-9a-f-]{36})\/email$/i);
+  if (method === "POST" && pathname === "/api/admin/work/tasks") {
+    if (!requireRole(request, response, "admin")) return true;
+    const body = await readJsonBody(request, 32 * 1024);
+    const applicationId = typeof body.applicationId === "string" ? body.applicationId : "";
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const instructions = typeof body.instructions === "string" ? body.instructions.trim() : "";
+    const dueDate = typeof body.dueDate === "string" && body.dueDate ? body.dueDate : null;
+    const invalidDueDateType = body.dueDate != null && typeof body.dueDate !== "string";
+    const parsedDueDate = dueDate ? new Date(`${dueDate}T00:00:00Z`) : null;
+    const validDueDate = !dueDate || (
+      /^\d{4}-\d{2}-\d{2}$/.test(dueDate)
+      && !Number.isNaN(parsedDueDate.getTime())
+      && parsedDueDate.toISOString().slice(0, 10) === dueDate
+    );
+    if (!/^[0-9a-f-]{36}$/i.test(applicationId)
+      || title.length < 3 || title.length > 120
+      || instructions.length < 5 || instructions.length > 4000
+      || invalidDueDateType || !validDueDate) {
+      sendJson(response, 400, { error: "Choose an eligible worker and enter a task title, instructions, and valid due date." });
+      return true;
+    }
+    const { data: application, error: applicationError } = await supabase.from("applications")
+      .select("id,user_id,department_id,name,job_title,status").eq("id", applicationId).maybeSingle();
+    throwSupabase(applicationError);
+    if (!application || application.status !== "accepted" || !application.user_id) {
+      sendJson(response, 409, { error: "Work can only be assigned to an accepted applicant with a registered account." });
+      return true;
+    }
+    const { data: profile, error: profileError } = await supabase.from("profiles")
+      .select("id,full_name,email,payment_approved").eq("id", application.user_id).maybeSingle();
+    throwSupabase(profileError);
+    if (!profile || !profile.payment_approved) {
+      sendJson(response, 409, { error: "This worker must have approved dashboard access before receiving work." });
+      return true;
+    }
+    const { data: task, error: insertError } = await supabase.from("work_tasks").insert({
+      user_id: profile.id,
+      application_id: application.id,
+      department_id: application.department_id,
+      title,
+      instructions,
+      due_date: dueDate
+    }).select("*").single();
+    throwSupabase(insertError);
+    try {
+      const dueLine = dueDate ? `<p><strong>Due date:</strong> ${escapeHtml(dueDate)}</p>` : "";
+      await sendBrevoEmail({
+        to: profile.email,
+        subject: `New CareerPath work assigned: ${title}`,
+        htmlContent: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#19211d;line-height:1.6"><h1 style="color:#2f6b50">New work has been assigned</h1><p>Hello ${escapeHtml(profile.full_name || application.name)},</p><p>Your CareerPath administrator assigned work in <strong>${escapeHtml(title)}</strong>.</p><p>${escapeHtml(instructions).replace(/\n/g, "<br>")}</p>${dueLine}<p><a href="${APP_URL}/dashboard#work" style="display:inline-block;background:#2f6b50;color:white;text-decoration:none;padding:13px 20px;border-radius:7px">Open your work dashboard</a></p></div>`
+      });
+    } catch (error) {
+      const { error: statusError } = await supabase.from("work_tasks")
+        .update({ assignment_email_status: "failed" }).eq("id", task.id);
+      throwSupabase(statusError);
+      console.error("Task assignment email failed for task:", task.id, error.message);
+      sendJson(response, 201, { task: { ...task, assignment_email_status: "failed" }, emailSent: false });
+      return true;
+    }
+    const { error: emailStatusError } = await supabase.from("work_tasks")
+      .update({ assignment_email_status: "sent" }).eq("id", task.id);
+    throwSupabase(emailStatusError);
+    sendJson(response, 201, { task: { ...task, assignment_email_status: "sent" }, emailSent: true });
+    return true;
+  }
+
+  if (method === "POST" && workTaskEmail) {
+    if (!requireRole(request, response, "admin")) return true;
+    const { data: task, error: taskError } = await supabase.from("work_tasks")
+      .select("id,user_id,title,instructions,due_date").eq("id", workTaskEmail[1]).maybeSingle();
+    throwSupabase(taskError);
+    if (!task) {
+      sendJson(response, 404, { error: "Work task not found." });
+      return true;
+    }
+    const { data: profile, error: profileError } = await supabase.from("profiles")
+      .select("full_name,email").eq("id", task.user_id).maybeSingle();
+    throwSupabase(profileError);
+    if (!profile) {
+      sendJson(response, 404, { error: "Worker account not found." });
+      return true;
+    }
+    try {
+      await sendBrevoEmail({
+        to: profile.email,
+        subject: `CareerPath work reminder: ${task.title}`,
+        htmlContent: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#19211d;line-height:1.6"><h1 style="color:#2f6b50">Your assigned work</h1><p>Hello ${escapeHtml(profile.full_name)},</p><p><strong>${escapeHtml(task.title)}</strong></p><p>${escapeHtml(task.instructions).replace(/\n/g, "<br>")}</p>${task.due_date ? `<p><strong>Due date:</strong> ${escapeHtml(task.due_date)}</p>` : ""}<p><a href="${APP_URL}/dashboard#work" style="display:inline-block;background:#2f6b50;color:white;text-decoration:none;padding:13px 20px;border-radius:7px">Open your work dashboard</a></p></div>`
+      });
+    } catch (error) {
+      const { error: statusError } = await supabase.from("work_tasks")
+        .update({ assignment_email_status: "failed" }).eq("id", task.id);
+      throwSupabase(statusError);
+      throw error;
+    }
+    const { error: emailStatusError } = await supabase.from("work_tasks")
+      .update({ assignment_email_status: "sent" }).eq("id", task.id);
+    throwSupabase(emailStatusError);
+    sendJson(response, 200, { ok: true, emailSent: true });
+    return true;
+  }
+
+  const completeWorkTask = pathname.match(/^\/api\/admin\/work\/tasks\/([0-9a-f-]{36})\/complete$/i);
+  if (method === "POST" && completeWorkTask) {
+    if (!requireRole(request, response, "admin")) return true;
+    const completedAt = new Date().toISOString();
+    const { data: task, error } = await supabase.from("work_tasks").update({
+      status: "completed",
+      updated_at: completedAt,
+      completed_at: completedAt
+    }).eq("id", completeWorkTask[1]).neq("status", "completed").select("id,status").maybeSingle();
+    throwSupabase(error);
+    if (!task) {
+      sendJson(response, 409, { error: "Task not found or already completed." });
+      return true;
+    }
+    sendJson(response, 200, { ok: true, task });
+    return true;
+  }
+
+  const workerWorkUpdate = pathname.match(/^\/api\/work\/tasks\/([0-9a-f-]{36})\/updates$/i);
+  if (method === "POST" && workerWorkUpdate) {
+    const session = requireRole(request, response, "user");
+    if (!session) return true;
+    const { data: workerProfile, error: workerProfileError } = await supabase.from("profiles")
+      .select("payment_approved").eq("id", session.sub).maybeSingle();
+    throwSupabase(workerProfileError);
+    if (!workerProfile) {
+      sendJson(response, 404, { error: "Account not found." });
+      return true;
+    }
+    if (!workerProfile.payment_approved) {
+      sendJson(response, 402, { error: "Your payment is awaiting administrator approval.", next: "/payment" });
+      return true;
+    }
+    const body = await readJsonBody(request);
+    const message = typeof body.message === "string" ? body.message.trim() : "";
+    const status = body.status;
+    if (message.length < 2 || message.length > 3000 || !["in_progress", "submitted"].includes(status)) {
+      sendJson(response, 400, { error: "Add a progress note and choose a valid update status." });
+      return true;
+    }
+    const linkUrl = validateHttpsLink(body.linkUrl);
+    const { data: task, error: taskError } = await supabase.from("work_tasks")
+      .select("id,status").eq("id", workerWorkUpdate[1]).eq("user_id", session.sub).maybeSingle();
+    throwSupabase(taskError);
+    if (!task) {
+      sendJson(response, 404, { error: "Work task not found." });
+      return true;
+    }
+    if (task.status === "completed") {
+      sendJson(response, 409, { error: "This task has already been completed." });
+      return true;
+    }
+    const attachment = body.attachment ? await saveWorkAttachment(body.attachment) : null;
+    const { data: update, error: insertError } = await supabase.from("work_updates").insert({
+      task_id: task.id,
+      user_id: session.sub,
+      status,
+      message,
+      link_url: linkUrl,
+      attachment_name: attachment?.originalName || null,
+      attachment_object_path: attachment?.objectPath || null
+    }).select("*").single();
+    if (insertError) {
+      if (attachment) {
+        const { error: storageRollbackError } = await supabase.storage.from(WORK_BUCKET).remove([attachment.objectPath]);
+        if (storageRollbackError) console.error("Could not remove failed work attachment:", storageRollbackError.message);
+      }
+      throwSupabase(insertError);
+    }
+    const { data: updatedTask, error: taskUpdateError } = await supabase.from("work_tasks").update({
+      status,
+      updated_at: new Date().toISOString()
+    }).eq("id", task.id).eq("user_id", session.sub).neq("status", "completed").select("id").maybeSingle();
+    if (taskUpdateError || !updatedTask) {
+      const { error: rollbackError } = await supabase.from("work_updates").delete().eq("id", update.id);
+      if (rollbackError) console.error("Could not roll back failed work update:", rollbackError.message);
+      if (attachment) {
+        const { error: storageRollbackError } = await supabase.storage.from(WORK_BUCKET).remove([attachment.objectPath]);
+        if (storageRollbackError) console.error("Could not remove failed work attachment:", storageRollbackError.message);
+      }
+      if (taskUpdateError) throwSupabase(taskUpdateError);
+      sendJson(response, 409, { error: "This task has already been completed." });
+      return true;
+    }
+    const [signedUpdate] = await addSignedWorkFileLinks([update]);
+    sendJson(response, 201, { update: signedUpdate });
     return true;
   }
 
